@@ -1,0 +1,1301 @@
+/**
+ * applications.js - موديول إدارة التقديمات والمسابقات وملف العميل (Mini-CRM)
+ * المرحلة 3 - تغطية المتطلبات: FR-2.1, FR-2.2, FR-2.3, FR-2.4, FR-2.5, FR-2.6 وحالات الاستخدام UC-03, UC-04, UC-06
+ * ستايل برودكت نظيف ومريح للعين (Human Product Design)
+ */
+
+(function () {
+    window.App = window.App || {};
+
+    const Applications = {
+        selectedFilter: 'all', // 'all', 'review', 'in_progress', 'appointment', 'completed'
+        selectedCompetitionId: 'all',
+        searchQuery: '',
+        activeAppModalId: null, // رقم الطلب المفتوح في النافذة المنبثقة الشاملة
+        newAppStep: 1,
+
+        init: function () {
+            this.bindEvents();
+        },
+
+        bindEvents: function () {
+            window.App.Store.subscribe(() => {
+                if (window.App.router && window.App.router.currentView === 'applications') {
+                    this.render();
+                    if (this.activeAppModalId) {
+                        this.renderAppDetailsModalContent(this.activeAppModalId);
+                        const modal = document.getElementById('appDetailsModal');
+                        if (modal) {
+                            modal.classList.remove('hidden');
+                            modal.classList.add('flex');
+                        }
+                    }
+                }
+            });
+        },
+
+        // فتح نافذة إنشاء تقديم جديد
+        showNewAppModal: function () {
+            const modal = document.getElementById('newApplicationModal');
+            if (modal) {
+                this.resetNewAppForm();
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        },
+
+        closeNewAppModal: function () {
+            const modal = document.getElementById('newApplicationModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        },
+
+        resetNewAppForm: function () {
+            const comps = window.App.Store.get('competitions') || [];
+            const compSelect = document.getElementById('newAppCompSelect');
+            if (compSelect && comps.length > 0) {
+                compSelect.value = comps[0].id;
+                this.onCompSelectChange(comps[0].id);
+            }
+        },
+
+        onCompSelectChange: function (compId) {
+            const comps = window.App.Store.get('competitions') || [];
+            const comp = comps.find(c => c.id === compId);
+            if (!comp) return;
+
+            const stage1 = comp.stages && comp.stages[0] ? comp.stages[0] : { name: 'المرحلة الأولى', price: 100, papers: [] };
+            
+            const stageNameEl = document.getElementById('newAppStageName');
+            const stagePriceEl = document.getElementById('newAppStagePrice');
+            const papersListEl = document.getElementById('newAppRequiredPapers');
+            const paidAmountInput = document.getElementById('newAppPaidAmount');
+
+            if (stageNameEl) stageNameEl.textContent = stage1.name;
+            if (stagePriceEl) stagePriceEl.textContent = stage1.price + ' ج.م';
+            if (paidAmountInput) paidAmountInput.value = stage1.price;
+
+            if (papersListEl) {
+                papersListEl.innerHTML = (stage1.papers || []).map(p => `
+                    <span class="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[11px] border border-slate-200">
+                        <i class="fa-solid fa-file-circle-check text-slate-500 text-[10px]"></i>
+                        <span>${p}</span>
+                    </span>
+                `).join('');
+            }
+        },
+
+        // حفظ طلب التقديم الجديد (UC-03: In-library flow)
+        handleCreateApplication: function (e) {
+            e.preventDefault();
+            const compId = document.getElementById('newAppCompSelect').value;
+            const clientName = document.getElementById('newAppClientName').value.trim();
+            const phone = document.getElementById('newAppPhone').value.trim();
+            const nationalId = document.getElementById('newAppNationalId').value.trim();
+            const paidAmount = parseFloat(document.getElementById('newAppPaidAmount').value) || 0;
+            const paymentMethod = document.querySelector('input[name="newAppPaymentMethod"]:checked')?.value || 'كاش';
+            const govEmail = document.getElementById('newAppGovEmail').value.trim();
+            const govPassword = document.getElementById('newAppGovPassword').value.trim();
+
+            if (!clientName) {
+                window.App.showToast('اسم العميل مطلوب', 'error');
+                return;
+            }
+
+            const comps = window.App.Store.get('competitions') || [];
+            const comp = comps.find(c => c.id === compId);
+            if (!comp) return;
+
+            const stage1 = comp.stages[0] || { id: 1, name: 'المرحلة الأولى', price: 100 };
+
+            try {
+                const newApp = window.App.Store.createApplication({
+                    competitionId: comp.id,
+                    competitionTitle: comp.title,
+                    clientName: clientName,
+                    phone: phone,
+                    nationalId: nationalId,
+                    stageId: stage1.id,
+                    stageName: stage1.name,
+                    stagePrice: stage1.price,
+                    paidAmount: paidAmount,
+                    paymentMethod: paymentMethod,
+                    status: 'جاري التنفيذ',
+                    govEmail: govEmail,
+                    govPassword: govPassword,
+                    attachments: [
+                        { name: 'صورة_البطاقة_الشخصية.jpg', url: 'https://placehold.co/400x250/png?text=National+ID', uploadedAt: new Date().toLocaleDateString('ar-EG') }
+                    ]
+                });
+
+                this.closeNewAppModal();
+                window.App.showToast(`تم إنشاء طلب التقديم #${newApp.id} للعميل ${clientName} بنجاح!`, 'success');
+                this.render();
+            } catch (err) {
+                window.App.showToast(err.message, 'error');
+            }
+        },
+
+        // فتح نافذة تفاصيل التقديم وملف العميل الشامل
+        showAppDetailsModal: function (appId) {
+            this.activeAppModalId = appId;
+            const modal = document.getElementById('appDetailsModal');
+            if (modal) {
+                this.renderAppDetailsModalContent(appId);
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        },
+
+        closeAppDetailsModal: function () {
+            this.activeAppModalId = null;
+            const modal = document.getElementById('appDetailsModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        },
+
+        // رسم محتوى نافذة تفاصيل التقديم
+        renderAppDetailsModalContent: function (appId) {
+            const container = document.getElementById('appDetailsModalBody');
+            if (!container) return;
+
+            const apps = window.App.Store.get('applications') || [];
+            const app = apps.find(a => a.id === appId);
+            if (!app) {
+                container.innerHTML = '<div class="p-6 text-center text-slate-400">الطلب غير موجود</div>';
+                return;
+            }
+
+            const clients = window.App.Store.get('clients') || [];
+            const client = clients.find(c => c.id === app.clientId || (app.nationalId && c.nationalId === app.nationalId)) || {
+                name: app.clientName,
+                phone: app.phone,
+                nationalId: app.nationalId,
+                totalDebt: app.remainingDebt || 0,
+                hasTrustCard: false,
+                trustCardNote: ''
+            };
+
+            const comps = window.App.Store.get('competitions') || [];
+            const comp = comps.find(c => c.id === app.competitionId) || { stages: [] };
+
+            // تحديد المرحلة التالية إن وجدت
+            const currentStageIndex = comp.stages.findIndex(s => s.id === app.currentStageId);
+            const nextStage = comp.stages[currentStageIndex + 1];
+
+            // كود رسالة الواتساب الجاهزة
+            const cleanPhone = (app.phone || '').replace(/[^0-9]/g, '');
+            const waNumber = cleanPhone.startsWith('0') ? '2' + cleanPhone : cleanPhone;
+            const encodedMsg = encodeURIComponent(`مرحباً أستاذ ${app.clientName}، بخصوص تقديمك على (${app.competitionTitle}) بمكتبة المتفوقين:\n${app.lastMessage}`);
+            const waLink = waNumber ? `https://wa.me/${waNumber}?text=${encodedMsg}` : '#';
+
+            container.innerHTML = `
+                <!-- رأس تفاصيل الطلب -->
+                <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200">
+                    <div>
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="font-mono text-xs font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded border border-slate-200">#${app.id}</span>
+                            <span class="font-bold text-slate-900 text-sm">${app.competitionTitle}</span>
+                        </div>
+                        <div class="text-xs text-slate-500">
+                            تاريخ الإنشاء: ${app.createdAt} • المرحلة الحالية: <span class="font-bold text-slate-800">${app.currentStageName}</span>
+                        </div>
+                    </div>
+
+                    <!-- شارة الحالة الحالية للطلب + قائمة التغيير اليدوي للحالة (FR-2.6) -->
+                    <div class="flex items-center gap-2">
+                        <select onchange="window.App.Applications.changeStatusManual('${app.id}', this.value)"
+                            class="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF]">
+                            <option value="قيد مراجعة الدفع" ${app.status === 'قيد مراجعة الدفع' ? 'selected' : ''}>قيد مراجعة الدفع</option>
+                            <option value="بانتظار الحضور للدفع بالمكتبة" ${app.status === 'بانتظار الحضور للدفع بالمكتبة' ? 'selected' : ''}>بانتظار الحضور للدفع بالمكتبة</option>
+                            <option value="جاري التنفيذ" ${app.status === 'جاري التنفيذ' ? 'selected' : ''}>جاري التنفيذ</option>
+                            <option value="تم عمل الحساب - بانتظار القبول" ${app.status === 'تم عمل الحساب - بانتظار القبول' ? 'selected' : ''}>تم عمل الحساب - بانتظار القبول</option>
+                            <option value="مطلوب أوراق المرحلة التالية" ${app.status === 'مطلوب أوراق المرحلة التالية' ? 'selected' : ''}>مطلوب أوراق المرحلة التالية</option>
+                            <option value="مكتمل" ${app.status === 'مكتمل' ? 'selected' : ''}>مكتمل</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- إذا كان الطلب وارد إلكترونياً وبحالة قيد مراجعة الدفع: زر تأكيد التحويل وبدء التنفيذ -->
+                ${app.status === 'قيد مراجعة الدفع' ? `
+                    <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between text-xs text-amber-900 mb-4 animate-fade-in">
+                        <div class="flex items-center gap-2.5">
+                            <i class="fa-solid fa-clock-rotate-left text-amber-700 text-sm"></i>
+                            <div>
+                                <span class="font-bold block">طلب أونلاين بانتظار تأكيد التحويل</span>
+                                <span class="text-[11px] text-amber-800">طريقة الدفع: ${app.paymentMethod} • المبلغ المطلوب اعتماده: ${app.paidAmount} ج.م</span>
+                            </div>
+                        </div>
+                        <button onclick="window.App.Applications.confirmPayment('${app.id}')"
+                            class="bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-bold py-1.5 px-3.5 rounded-lg text-xs transition flex items-center gap-1.5 shadow-xs">
+                            <i class="fa-solid fa-check text-xs"></i>
+                            <span>تأكيد التحويل وبدء التنفيذ</span>
+                        </button>
+                    </div>
+                ` : ''}
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+                    <!-- العمود الأيمن: شريط المراحل + الحسابات + الإجراءات (7 أعمدة) -->
+                    <div class="lg:col-span-7 space-y-4">
+                        
+                        <!-- 1. شريط تتبع مراحل المسابقة (Stepper - FR-2.2) -->
+                        <div class="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
+                            <h4 class="text-xs font-bold text-slate-900 mb-3 flex items-center gap-1.5">
+                                <i class="fa-solid fa-stairs text-slate-500 text-xs"></i>
+                                <span>مراحل المسابقة والتقدم التدريجي:</span>
+                            </h4>
+                            <div class="space-y-2">
+                                ${comp.stages.map((stage, idx) => {
+                                    const isCurrent = stage.id === app.currentStageId;
+                                    const isDone = stage.id < app.currentStageId || app.status === 'مكتمل';
+                                    return `
+                                        <div class="p-2.5 rounded-lg border text-xs flex items-center justify-between ${
+                                            isCurrent ? 'bg-white border-slate-900 shadow-xs font-bold text-slate-900' :
+                                            isDone ? 'bg-slate-100/80 border-slate-200 text-slate-600' :
+                                            'bg-slate-50/50 border-slate-200/60 text-slate-400'
+                                        }">
+                                            <div class="flex items-center gap-2">
+                                                <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                                                    isCurrent ? 'bg-slate-900 text-white' :
+                                                    isDone ? 'bg-emerald-700 text-white' :
+                                                    'bg-slate-200 text-slate-600'
+                                                }">
+                                                    ${isDone ? '<i class="fa-solid fa-check text-[9px]"></i>' : idx + 1}
+                                                </span>
+                                                <span>${stage.name}</span>
+                                            </div>
+                                            <div class="flex items-center gap-2 font-mono">
+                                                <span>${stage.price} ج.م</span>
+                                                ${isCurrent ? '<span class="text-[10px] bg-slate-900 text-white px-1.5 py-0.5 rounded">المرحلة الجارية</span>' : ''}
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+
+                            <!-- زر ترقية وتفعيل المرحلة التالية إن وجدت (UC-04) -->
+                            ${nextStage && app.status !== 'مكتمل' ? `
+                                <div class="mt-3 pt-3 border-t border-slate-200 flex items-center justify-between">
+                                    <div class="text-[11px] text-slate-600 leading-tight">
+                                        المرحلة التالية المتاحة: <span class="font-bold text-slate-800">${nextStage.name}</span> (${nextStage.price} ج.م)
+                                    </div>
+                                    <button onclick="window.App.Applications.showAdvanceStageModal('${app.id}', ${JSON.stringify(nextStage).replace(/"/g, '&quot;')})"
+                                        class="bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-semibold py-1.5 px-3 rounded-lg text-xs transition flex items-center gap-1.5 shadow-xs">
+                                        <i class="fa-solid fa-arrow-turn-down text-[10px]"></i>
+                                        <span>تفعيل المرحلة التالية</span>
+                                    </button>
+                                </div>
+                            ` : app.status !== 'مكتمل' ? `
+                                <div class="mt-3 pt-2 border-t border-slate-200 text-left">
+                                    <button onclick="window.App.Applications.markAsCompleted('${app.id}')" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-1.5 px-3 rounded text-xs transition">
+                                        <i class="fa-solid fa-check-double ml-1"></i> إغلاق الطلب كمكتمل نهائياً
+                                    </button>
+                                </div>
+                            ` : ''}
+                        </div>
+
+                        <!-- 2. الوضع المالي للمرحلة الحالية (FR-2.3) -->
+                        <div class="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2 text-xs">
+                            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+                                <span class="font-bold text-slate-900">الحساب المالي للطلب:</span>
+                                <span class="font-mono text-slate-500">طريقة الدفع: ${app.paymentMethod}</span>
+                            </div>
+                            <div class="grid grid-cols-3 gap-2 text-center">
+                                <div class="p-2 bg-slate-50 rounded border border-slate-200">
+                                    <div class="text-[11px] text-slate-500">تكلفة المرحلة</div>
+                                    <div class="font-bold font-mono text-slate-900 text-xs mt-0.5">${app.stagePrice} ج.م</div>
+                                </div>
+                                <div class="p-2 bg-slate-50 rounded border border-slate-200">
+                                    <div class="text-[11px] text-slate-500">المدفوع نقداً</div>
+                                    <div class="font-bold font-mono text-emerald-800 text-xs mt-0.5">${app.paidAmount} ج.م</div>
+                                </div>
+                                <div class="p-2 bg-slate-50 rounded border border-slate-200">
+                                    <div class="text-[11px] text-slate-500">المتبقي (آجل)</div>
+                                    <div class="font-bold font-mono ${app.remainingDebt > 0 ? 'text-amber-800' : 'text-slate-700'} text-xs mt-0.5">
+                                        ${app.remainingDebt} ج.م
+                                    </div>
+                                </div>
+                            </div>
+
+                            ${app.remainingDebt > 0 ? `
+                                <div class="p-2 bg-amber-50 rounded border border-amber-200 text-amber-900 text-[11px] flex items-center justify-between">
+                                    <span><i class="fa-solid fa-triangle-exclamation text-amber-600 text-xs ml-1"></i> متبقي على العميل مبلغ ${app.remainingDebt} ج.م مسجل كمديونية.</span>
+                                    <button onclick="window.App.Applications.settleAppDebt('${app.id}')" class="bg-amber-800 hover:bg-amber-900 text-white px-2 py-0.5 rounded text-[10px] font-semibold">
+                                        تحصيل المتبقي الآن
+                                    </button>
+                                </div>
+                            ` : ''}
+                        </div>
+
+                        <!-- 3. المرفقات المؤقتة وسياسة الاحتفاظ (FR-2.5) -->
+                        <div class="bg-white border border-slate-200 rounded-lg p-3.5 text-xs">
+                            <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
+                                <div class="font-bold text-slate-900 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-paperclip text-slate-500"></i>
+                                    <span>المرفقات والوثائق المؤقتة (${(app.attachments || []).length})</span>
+                                </div>
+                                <span class="text-[10px] text-slate-400">تحذف تلقائياً بعد 30 يوماً من الاكتمال</span>
+                            </div>
+
+                            ${(app.attachments || []).length === 0 ? `
+                                <div class="text-center py-4 text-slate-400 text-xs">لا توجد صور أو ملفات مرفقة حالياً.</div>
+                            ` : `
+                                <div class="grid grid-cols-2 gap-2">
+                                    ${app.attachments.map((att, attIdx) => `
+                                        <div class="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-2">
+                                            <div class="truncate flex items-center gap-1.5">
+                                                <i class="fa-regular fa-image text-slate-500"></i>
+                                                <a href="${att.url}" target="_blank" class="truncate font-semibold text-slate-800 hover:underline text-[11px]">${att.name}</a>
+                                            </div>
+                                            <button onclick="window.App.Applications.deleteAttachment('${app.id}', ${attIdx})" title="حذف المرفق حفاظاً على الخصوصية" class="text-slate-400 hover:text-red-700 p-1 shrink-0">
+                                                <i class="fa-solid fa-trash-can text-[11px]"></i>
+                                            </button>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            `}
+
+                            <!-- زر إضافة مرفق سريع -->
+                            <div class="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-end">
+                                <button onclick="window.App.Applications.showAddAttachmentModal('${app.id}')" class="text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded text-[11px] font-semibold transition border border-slate-200">
+                                    <i class="fa-solid fa-plus text-[10px] ml-1"></i> رفع مستند جديد للطلب
+                                </button>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- العمود الأيسر: ملف العميل الدائم + حساب الوزارة + التواصل والرسائل (5 أعمدة) -->
+                    <div class="lg:col-span-5 space-y-4">
+                        
+                        <!-- 1. ملف العميل الدائم وحساب الوزارة المشفر (FR-2.4) -->
+                        <div class="bg-white border border-slate-200 rounded-lg p-3.5 space-y-3 text-xs">
+                            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+                                <div class="flex items-center gap-2">
+                                    <div class="w-7 h-7 rounded-full bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center font-bold text-xs">
+                                        ${app.clientName.charAt(0)}
+                                    </div>
+                                    <div class="leading-tight">
+                                        <div class="font-bold text-slate-900">${app.clientName}</div>
+                                        <div class="text-[10px] text-slate-500 font-mono">${app.phone || 'بدون تليفون'}</div>
+                                    </div>
+                                </div>
+                                <div class="text-left font-mono">
+                                    <span class="text-[10px] text-slate-400 block">إجمالي الآجل</span>
+                                    <span class="font-bold ${client.totalDebt > 0 ? 'text-amber-800' : 'text-slate-700'}">${client.totalDebt || 0} ج.م</span>
+                                </div>
+                            </div>
+
+                            <!-- الرقم القومي -->
+                            <div>
+                                <span class="text-[11px] text-slate-500 block mb-0.5">الرقم القومي (14 رقم):</span>
+                                <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded px-2 py-1 font-mono text-slate-800">
+                                    <span>${app.nationalId || 'غير مسجل'}</span>
+                                    ${app.nationalId ? `
+                                        <button onclick="navigator.clipboard.writeText('${app.nationalId}'); window.App.showToast('تم نسخ الرقم القومي', 'success');" class="text-slate-400 hover:text-slate-700 p-0.5" title="نسخ">
+                                            <i class="fa-regular fa-copy text-[11px]"></i>
+                                        </button>
+                                    ` : ''}
+                                </div>
+                            </div>
+
+                            <!-- حساب الدخول للموقع الحكومي (مشفر / محمي بضغطة زر للنسخ - FR-2.4) -->
+                            <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                                <div class="flex items-center justify-between text-slate-700 font-bold text-[11px]">
+                                    <span class="flex items-center gap-1">
+                                        <i class="fa-solid fa-lock text-slate-500"></i>
+                                        <span>حساب التقديم الحكومي:</span>
+                                    </span>
+                                    <span class="text-[10px] text-emerald-800 font-medium">مشفر وآمن</span>
+                                </div>
+                                <div>
+                                    <span class="text-[10px] text-slate-500 block">اسم المستخدم / الإيميل:</span>
+                                    <div class="flex items-center justify-between bg-white border border-slate-200 rounded px-2 py-1 font-mono text-slate-900 mt-0.5">
+                                        <span class="truncate">${app.govEmail || client.govUsername || 'لم يسجل بعد'}</span>
+                                        ${(app.govEmail || client.govUsername) ? `
+                                            <button onclick="navigator.clipboard.writeText('${app.govEmail || client.govUsername}'); window.App.showToast('تم نسخ الإيميل الحكومي', 'success');" class="text-slate-400 hover:text-slate-700" title="نسخ">
+                                                <i class="fa-regular fa-copy text-[11px]"></i>
+                                            </button>
+                                        ` : ''}
+                                    </div>
+                                </div>
+                                <div>
+                                    <span class="text-[10px] text-slate-500 block">كلمة المرور الحكومية:</span>
+                                    <div class="flex items-center justify-between bg-white border border-slate-200 rounded px-2 py-1 font-mono text-slate-900 mt-0.5">
+                                        <span id="govPasswordMasked">••••••••••</span>
+                                        <div class="flex items-center gap-1.5">
+                                            <button onclick="window.App.Applications.togglePasswordVisibility('${app.govPassword || client.govPasswordEncrypted || ''}')" class="text-slate-400 hover:text-slate-700" title="إظهار / إخفاء">
+                                                <i id="govPasswordEyeIcon" class="fa-regular fa-eye text-[11px]"></i>
+                                            </button>
+                                            ${(app.govPassword || client.govPasswordEncrypted) ? `
+                                                <button onclick="navigator.clipboard.writeText('${app.govPassword || client.govPasswordEncrypted}'); window.App.showToast('تم نسخ كلمة المرور', 'success');" class="text-slate-400 hover:text-slate-700" title="نسخ">
+                                                    <i class="fa-regular fa-copy text-[11px]"></i>
+                                                </button>
+                                            ` : ''}
+                                        </div>
+                                    </div>
+                                </div>
+                                <button onclick="window.App.Applications.showGovAccountModal('${client.id || ''}', '${(app.govEmail || client.govUsername || '').replace(/'/g, "\\'")}', '${(app.govPassword || client.govPasswordEncrypted || '').replace(/'/g, "\\'")}')" class="text-[11px] text-[#1E40AF] hover:underline font-semibold block text-left">
+                                    تعديل بيانات الحساب الحكومي
+                                </button>
+                            </div>
+
+                            <!-- خانة بطاقة أو ورق أمانة (FR-2.4) -->
+                            <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-1.5">
+                                <label class="flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" id="trustCardCheckbox" ${client.hasTrustCard ? 'checked' : ''}
+                                        onchange="window.App.Applications.updateTrustCard('${client.id}', this.checked)"
+                                        class="rounded text-slate-900 focus:ring-slate-800">
+                                    <span class="font-bold text-slate-800 text-[11px]">تم ترك بطاقة رقم قومي أو ورق أمانة بالمكتبة</span>
+                                </label>
+                                <input type="text" id="trustCardNoteInput" 
+                                    placeholder="ملاحظة الأمانة (مثال: البطاقة الأصلية لحين سداد الباقي)"
+                                    value="${client.trustCardNote || ''}"
+                                    onchange="window.App.Applications.saveTrustCardNote('${client.id}', this.value)"
+                                    class="w-full px-2 py-1 bg-white border border-slate-200 rounded text-[11px] focus:outline-none focus:border-slate-800">
+                            </div>
+                        </div>
+
+                        <!-- 2. رسائل المتابعة والتواصل (FR-2.6 & UC-06) -->
+                        <div class="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2.5 text-xs">
+                            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+                                <span class="font-bold text-slate-900">رسائل المتابعة وتحديث العميل:</span>
+                                <span class="text-[10px] text-slate-400">تظهر فوراً في بوابة العميل</span>
+                            </div>
+
+                            <!-- قوالب جاهزة سريعة -->
+                            <div>
+                                <label class="block text-[11px] text-slate-500 mb-1">اختر قالباً جاهزاً أو اكتب نصاً حراً:</label>
+                                <select onchange="document.getElementById('appCustomMessageInput').value = this.value" class="w-full p-1.5 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-800 focus:outline-none">
+                                    <option value="">-- اختر رسالة نموذجية --</option>
+                                    <option value="ميعادك نزل، شرفنا في المكتبة نستعلم ونطبعلك بطاقة التردد والورق">ميعادك نزل، شرفنا في المكتبة نستعلم ونطبعلك الورق</option>
+                                    <option value="تم تسجيل الحساب المبدئي بنجاح على موقع الوزارة، وبانتظار موعد سحب الملف">تم تسجيل الحساب بنجاح وبانتظار موعد سحب الملف</option>
+                                    <option value="مطلوب إحضار أصل شهادة الميلاد والفيش الجنائي لاستكمال أوراق المرحلة التالية">مطلوب أوراق المرحلة التالية (شهادة ميلاد وفيش جنائي)</option>
+                                    <option value="تم القبول المبدئي، يرجى التوجه للمكتبة لتوريد الرسوم وسحب الملف">تم القبول المبدئي، شرفنا لسحب الملف وتوريد الرسوم</option>
+                                </select>
+                            </div>
+
+                            <textarea id="appCustomMessageInput" rows="3"
+                                class="w-full p-2 bg-slate-50 border border-slate-200 rounded text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-slate-800"
+                                placeholder="اكتب رسالة التحديث للعميل هنا...">${app.lastMessage || ''}</textarea>
+
+                            <!-- أزرار الإرسال والتواصل -->
+                            <div class="flex flex-wrap items-center gap-2 pt-1">
+                                <button onclick="window.App.Applications.saveAppMessage('${app.id}')"
+                                    class="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 px-3 rounded text-xs transition flex items-center justify-center gap-1.5">
+                                    <i class="fa-solid fa-paper-plane text-[10px]"></i>
+                                    <span>حفظ ونشر للبوابة</span>
+                                </button>
+
+                                <!-- زر واتساب مباشر مجاني بدون API مدفوع -->
+                                <a href="${waLink}" target="_blank"
+                                    class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 px-3 rounded text-xs transition flex items-center gap-1.5 shadow-xs">
+                                    <i class="fa-brands fa-whatsapp text-sm"></i>
+                                    <span>واتساب سريع</span>
+                                </a>
+
+                                ${app.phone ? `
+                                    <a href="tel:${app.phone}" class="bg-slate-100 hover:bg-slate-200 text-slate-800 p-2 rounded text-xs border border-slate-200" title="اتصال مباشر">
+                                        <i class="fa-solid fa-phone text-xs"></i>
+                                    </a>
+                                ` : ''}
+                            </div>
+                        </div>
+
+                    </div>
+
+                </div>
+            `;
+        },
+
+        // إظهار/إخفاء كلمة المرور الحكومية
+        togglePasswordVisibility: function (pass) {
+            const el = document.getElementById('govPasswordMasked');
+            const icon = document.getElementById('govPasswordEyeIcon');
+            if (!el || !icon) return;
+
+            if (el.textContent === '••••••••••') {
+                el.textContent = pass || 'غير محدد';
+                icon.classList.remove('fa-eye');
+                icon.classList.add('fa-eye-slash');
+            } else {
+                el.textContent = '••••••••••';
+                icon.classList.remove('fa-eye-slash');
+                icon.classList.add('fa-eye');
+            }
+        },
+
+        // تأكيد استلام تحويل التقديم وبدء التنفيذ (للطلبات الواردة من بوابة العميل)
+        confirmPayment: function (appId) {
+            try {
+                window.App.Store.confirmApplicationPayment(appId);
+                window.App.showToast('تم تأكيد التحويل بنجاح، وتحويل حالة الطلب إلى "جاري التنفيذ" وقيده بالوردية', 'success');
+                if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
+                this.renderList();
+            } catch (err) {
+                window.App.showToast(err.message, 'error');
+            }
+        },
+
+        // تغيير حالة الطلب يدوياً
+        changeStatusManual: function (appId, newStatus) {
+            try {
+                window.App.Store.updateApplicationStatus(appId, newStatus);
+                window.App.showToast(`تم تحديث حالة الطلب إلى: [${newStatus}]`, 'info');
+                if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
+                this.renderList();
+            } catch (err) {
+                window.App.showToast(err.message, 'error');
+            }
+        },
+
+        // تعديل بيانات الحساب الحكومي بدون prompt (عبر Modal)
+        showGovAccountModal: function (clientId, currentEmail, currentPass) {
+            const modal = document.getElementById('govAccountModal');
+            if (modal) {
+                document.getElementById('govAccountClientId').value = clientId;
+                document.getElementById('govAccountEmail').value = currentEmail || '';
+                document.getElementById('govAccountPassword').value = currentPass || '';
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        },
+
+        closeGovAccountModal: function () {
+            const modal = document.getElementById('govAccountModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        },
+
+        saveGovAccount: function (e) {
+            e.preventDefault();
+            const clientId = document.getElementById('govAccountClientId').value;
+            const email = document.getElementById('govAccountEmail').value.trim();
+            const pass = document.getElementById('govAccountPassword').value.trim();
+
+            try {
+                window.App.Store.updateClientGovAccount(clientId, email, pass);
+                window.App.showToast('تم حفظ وتشفير بيانات الحساب الحكومي بنجاح', 'success');
+                this.closeGovAccountModal();
+                if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
+            } catch (err) {
+                window.App.showToast(err.message, 'error');
+            }
+        },
+
+        // تحديث أمانة البطاقة
+        updateTrustCard: function (clientId, checked) {
+            const noteInput = document.getElementById('trustCardNoteInput');
+            const note = noteInput ? noteInput.value : '';
+            window.App.Store.updateClientTrustCard(clientId, checked, note);
+            window.App.showToast(checked ? 'تم إثبات استلام بطاقة/ورق أمانة' : 'تم تسليم الأمانة للعميل', 'info');
+        },
+
+        saveTrustCardNote: function (clientId, note) {
+            const checked = document.getElementById('trustCardCheckbox')?.checked || false;
+            window.App.Store.updateClientTrustCard(clientId, checked, note);
+            window.App.showToast('تم حفظ ملاحظة الأمانة', 'success');
+        },
+
+        // حفظ رسالة الموظف للبوابة (UC-06)
+        saveAppMessage: function (appId) {
+            const msg = document.getElementById('appCustomMessageInput').value.trim();
+            if (!msg) {
+                window.App.showToast('الرجاء كتابة نص الرسالة أولاً', 'error');
+                return;
+            }
+            window.App.Store.updateApplicationStatus(appId, undefined, msg);
+            window.App.showToast('تم نشر الرسالة وستظهر للعميل في بوابته فوراً!', 'success');
+            if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
+        },
+
+        // تفعيل المرحلة التالية للطلب بدون prompt (عبر Modal - UC-04)
+        showAdvanceStageModal: function (appId, nextStage) {
+            const modal = document.getElementById('advanceStageModal');
+            if (modal) {
+                document.getElementById('advanceStageAppId').value = appId;
+                document.getElementById('advanceStageJson').value = JSON.stringify(nextStage);
+                document.getElementById('advanceStageTitle').textContent = nextStage.name;
+                document.getElementById('advanceStageCost').textContent = nextStage.price + ' ج.م';
+                document.getElementById('advanceStagePaidInput').value = nextStage.price;
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        },
+
+        closeAdvanceStageModal: function () {
+            const modal = document.getElementById('advanceStageModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        },
+
+        saveAdvanceStage: function (e) {
+            e.preventDefault();
+            const appId = document.getElementById('advanceStageAppId').value;
+            const nextStage = JSON.parse(document.getElementById('advanceStageJson').value);
+            const paid = parseFloat(document.getElementById('advanceStagePaidInput').value) || 0;
+            const method = document.getElementById('advanceStageMethodSelect').value;
+
+            try {
+                window.App.Store.advanceApplicationStage(appId, nextStage, paid, method);
+                window.App.showToast(`تم تفعيل (${nextStage.name}) بنجاح!`, 'success');
+                this.closeAdvanceStageModal();
+                if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
+                this.renderList();
+            } catch (err) {
+                window.App.showToast(err.message, 'error');
+            }
+        },
+
+        // إغلاق الطلب كمكتمل
+        markAsCompleted: function (appId) {
+            if (confirm('هل تم الانتهاء من كافة مراحل هذا التقديم وإغلاق الطلب كمكتمل نهائياً؟')) {
+                window.App.Store.updateApplicationStatus(appId, 'مكتمل', 'تم اكتمال كافة مراحل التقديم بنجاح. شكراً لثقتكم بمكتبة المتفوقين.');
+                window.App.showToast('تم إنهاء الطلب وإغلاقه بنجاح', 'success');
+                if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
+                this.renderList();
+            }
+        },
+
+        // تسوية دين الطلب
+        settleAppDebt: function (appId) {
+            const apps = window.App.Store.get('applications') || [];
+            const app = apps.find(a => a.id === appId);
+            if (!app || app.remainingDebt <= 0) return;
+
+            if (confirm(`تسوية وتحصيل متبقي الطلب وقدره ${app.remainingDebt} ج.م نقداً في درج الوردية؟`)) {
+                const shift = window.App.Store.get('currentShift');
+                const debt = app.remainingDebt;
+                app.paidAmount += debt;
+                app.totalPaidHistory = (app.totalPaidHistory || 0) + debt;
+                app.remainingDebt = 0;
+
+                // خصم من دين العميل
+                if (app.clientId) {
+                    const client = (window.App.Store.get('clients') || []).find(c => c.id === app.clientId);
+                    if (client) client.totalDebt = Math.max(0, (client.totalDebt || 0) - debt);
+                }
+
+                if (shift && shift.status === 'open') {
+                    shift.applicationsCash = (shift.applicationsCash || 0) + debt;
+                    shift.expectedCash = (shift.expectedCash || 0) + debt;
+                }
+
+                window.App.Store.logAudit('تحصيل آجل تقديم', `تم تحصيل باقي طلب #${app.id} بمبلغ ${debt} ج.م نقداً`);
+                window.App.Store.save();
+                window.App.showToast('تم سداد المتبقي وقيده في نقدية الوردية بنجاح', 'success');
+                if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
+                this.renderList();
+            }
+        },
+
+        // حذف مرفق مؤقت (FR-2.5)
+        deleteAttachment: function (appId, index) {
+            if (confirm('حذف هذا المستند نهائياً؟ (يُنصح بالحذف بعد انتهاء مرحلة التقديم حفاظاً على الخصوصية والمساحة)')) {
+                window.App.Store.deleteApplicationAttachment(appId, index);
+                window.App.showToast('تم حذف المرفق بنجاح', 'info');
+                if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
+            }
+        },
+
+        // رفع مستند جديد بدون prompt (عبر Modal)
+        showAddAttachmentModal: function (appId) {
+            const modal = document.getElementById('appAttachmentModal');
+            if (modal) {
+                document.getElementById('attachmentAppId').value = appId;
+                document.getElementById('attachmentDocName').value = '';
+                document.getElementById('attachmentFileInput').value = '';
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        },
+
+        closeAddAttachmentModal: function () {
+            const modal = document.getElementById('appAttachmentModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        },
+
+        onAttachmentFileSelected: function (input) {
+            if (input.files && input.files[0]) {
+                const nameInput = document.getElementById('attachmentDocName');
+                if (nameInput && !nameInput.value) {
+                    nameInput.value = input.files[0].name;
+                }
+            }
+        },
+
+        saveAttachment: function (e) {
+            e.preventDefault();
+            const appId = document.getElementById('attachmentAppId').value;
+            const docName = document.getElementById('attachmentDocName').value.trim();
+            const fileInput = document.getElementById('attachmentFileInput');
+
+            if (!docName) return;
+
+            const app = (window.App.Store.get('applications') || []).find(a => a.id === appId);
+            if (app) {
+                let fileUrl = 'https://placehold.co/400x250/png?text=' + encodeURIComponent(docName);
+                if (fileInput.files && fileInput.files[0]) {
+                    fileUrl = URL.createObjectURL(fileInput.files[0]);
+                }
+
+                app.attachments = app.attachments || [];
+                app.attachments.push({
+                    name: docName,
+                    url: fileUrl,
+                    uploadedAt: new Date().toLocaleDateString('ar-EG')
+                });
+
+                window.App.Store.logAudit('رفع مستند', `تمت إضافة مستند (${docName}) لطلب #${app.id}`);
+                window.App.Store.save();
+                window.App.showToast('تمت إضافة المستند بنجاح', 'success');
+                this.closeAddAttachmentModal();
+                if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
+            }
+        },
+
+        // رسم شاشة التقديمات الرئيسية
+        render: function () {
+            const container = document.getElementById('view-applications');
+            if (!container) return;
+
+            const apps = window.App.Store.get('applications') || [];
+            const comps = window.App.Store.get('competitions') || [];
+            const q = (this.searchQuery || '').trim().toLowerCase();
+            const filter = this.selectedFilter;
+            const compFilter = this.selectedCompetitionId;
+
+            // تصفية الطلبات
+            const filteredApps = apps.filter(a => {
+                if (compFilter !== 'all' && a.competitionId !== compFilter) return false;
+
+                if (filter === 'review' && a.status !== 'قيد مراجعة الدفع') return false;
+                if (filter === 'in_progress' && (
+                    a.status !== 'جاري التنفيذ' && 
+                    a.status !== 'تم عمل الحساب - بانتظار القبول' && 
+                    a.status !== 'مطلوب أوراق المرحلة التالية' && 
+                    a.status !== 'بانتظار الحضور للدفع بالمكتبة'
+                )) return false;
+                if (filter === 'completed' && a.status !== 'مكتمل') return false;
+
+                if (q) {
+                    const matchName = (a.clientName || '').toLowerCase().includes(q);
+                    const matchNat = (a.nationalId || '').includes(q);
+                    const matchPhone = (a.phone || '').includes(q);
+                    const matchId = (a.id || '').toLowerCase().includes(q);
+                    return matchName || matchNat || matchPhone || matchId;
+                }
+                return true;
+            });
+
+            // إحصائيات سريعة
+            const pendingReviewCount = apps.filter(a => a.status === 'قيد مراجعة الدفع').length;
+            const inProgressCount = apps.filter(a => (
+                a.status === 'جاري التنفيذ' || 
+                a.status === 'تم عمل الحساب - بانتظار القبول' || 
+                a.status === 'مطلوب أوراق المرحلة التالية' || 
+                a.status === 'بانتظار الحضور للدفع بالمكتبة'
+            )).length;
+            const completedCount = apps.filter(a => a.status === 'مكتمل').length;
+
+            container.innerHTML = `
+                <div class="space-y-4">
+
+                    <!-- شريط الإحصائيات والإجراء الرئيسي -->
+                    <div class="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl p-4">
+                        <div class="flex items-center gap-6 text-xs">
+                            <div>
+                                <span class="text-slate-400 block text-[11px]">إجمالي التقديمات</span>
+                                <span class="text-base font-bold font-mono text-slate-900">${apps.length}</span>
+                            </div>
+                            <div class="border-r border-slate-200 pr-6">
+                                <span class="text-slate-400 block text-[11px]">قيد المراجعة</span>
+                                <span class="text-base font-bold font-mono text-amber-800">${pendingReviewCount}</span>
+                            </div>
+                            <div class="border-r border-slate-200 pr-6">
+                                <span class="text-slate-400 block text-[11px]">جاري التنفيذ والمتابعة</span>
+                                <span class="text-base font-bold font-mono text-blue-800">${inProgressCount}</span>
+                            </div>
+                            <div class="border-r border-slate-200 pr-6">
+                                <span class="text-slate-400 block text-[11px]">مكتمل</span>
+                                <span class="text-base font-bold font-mono text-emerald-800">${completedCount}</span>
+                            </div>
+                        </div>
+
+                        <!-- زر إنشاء تقديم جديد للعميل الحاضر بالمكتبة (UC-03) -->
+                        <button onclick="window.App.Applications.showNewAppModal()"
+                            class="bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-semibold py-2.5 px-4 rounded-lg text-xs transition flex items-center gap-2 shadow-xs">
+                            <i class="fa-solid fa-plus text-xs"></i>
+                            <span>إنشاء طلب تقديم جديد (داخل المكتبة)</span>
+                        </button>
+                    </div>
+
+                    <!-- شريط الفلاتر والبحث -->
+                    <div class="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        
+                        <!-- التبويبات حسب الحالة -->
+                        <div class="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
+                            <button onclick="window.App.Applications.setFilter('all')" class="px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'all' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                                الكل (${apps.length})
+                            </button>
+                            <button onclick="window.App.Applications.setFilter('review')" class="px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'review' ? 'bg-amber-800 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                                قيد مراجعة الدفع (${pendingReviewCount})
+                            </button>
+                            <button onclick="window.App.Applications.setFilter('in_progress')" class="px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'in_progress' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                                جاري المتابعة (${inProgressCount})
+                            </button>
+                            <button onclick="window.App.Applications.setFilter('completed')" class="px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'completed' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                                مكتمل (${completedCount})
+                            </button>
+                        </div>
+
+                        <!-- بحث وفلتر المسابقة -->
+                        <div class="flex items-center gap-2 flex-1 sm:flex-initial min-w-[260px]">
+                            <!-- اختيار المسابقة -->
+                            <select onchange="window.App.Applications.setCompFilter(this.value)" class="p-1.5 bg-slate-50 border border-slate-200 rounded text-xs text-slate-700 focus:outline-none">
+                                <option value="all">كل المسابقات</option>
+                                ${comps.map(c => `
+                                    <option value="${c.id}" ${compFilter === c.id ? 'selected' : ''}>${c.title}</option>
+                                `).join('')}
+                            </select>
+
+                            <!-- خانة البحث مع الحفاظ على الـ Focus -->
+                            <div class="relative flex-1">
+                                <span class="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 pointer-events-none">
+                                    <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                                </span>
+                                <input type="text" id="appSearchInput" placeholder="بحث بالاسم، الرقم القومي، أو الكود..."
+                                    value="${this.searchQuery}"
+                                    oninput="window.App.Applications.onSearchInput(this.value)"
+                                    class="w-full pr-8 pl-3 py-1.5 bg-slate-50 border border-slate-200 rounded text-xs focus:bg-white focus:outline-none focus:border-[#1E40AF] transition">
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- حاوية قائمة بطاقات التقديمات المنفصلة -->
+                    <div id="appsListContainer" class="space-y-2.5"></div>
+
+                    <!-- نافذة تفاصيل الطلب والعميل الشاملة (Modal) -->
+                    <div id="appDetailsModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50 overflow-y-auto">
+                        <div class="bg-white rounded-xl max-w-4xl w-full p-5 sm:p-6 border border-slate-200 shadow-xl my-6 max-h-[90vh] overflow-y-auto">
+                            <div class="flex items-center justify-between pb-3 mb-2 border-b border-slate-100">
+                                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                                    <i class="fa-solid fa-address-card text-slate-600"></i>
+                                    <span>ملف التقديم الشامل والعميل</span>
+                                </h3>
+                                <button onclick="window.App.Applications.closeAppDetailsModal()" class="text-slate-400 hover:text-slate-700 p-1">
+                                    <i class="fa-solid fa-xmark text-sm"></i>
+                                </button>
+                            </div>
+                            <div id="appDetailsModalBody"></div>
+                        </div>
+                    </div>
+
+                    <!-- نافذة إنشاء تقديم جديد داخل المكتبة (Modal - UC-03) -->
+                    <div id="newApplicationModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
+                        <div class="bg-white rounded-xl max-w-lg w-full p-5 sm:p-6 border border-slate-200 shadow-xl">
+                            <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
+                                <div class="flex items-center gap-2">
+                                    <div class="w-7 h-7 rounded bg-slate-100 text-slate-800 flex items-center justify-center text-xs">
+                                        <i class="fa-solid fa-file-circle-plus"></i>
+                                    </div>
+                                    <h3 class="text-sm font-bold text-slate-900">إنشاء طلب تقديم جديد (حالة UC-03)</h3>
+                                </div>
+                                <button onclick="window.App.Applications.closeNewAppModal()" class="text-slate-400 hover:text-slate-700 p-1">
+                                    <i class="fa-solid fa-xmark text-sm"></i>
+                                </button>
+                            </div>
+
+                            <form onsubmit="window.App.Applications.handleCreateApplication(event)" class="space-y-3.5 text-xs">
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1">اختر المسابقة أو المعهد *</label>
+                                    <select id="newAppCompSelect" onchange="window.App.Applications.onCompSelectChange(this.value)" class="w-full p-2 bg-slate-50 border border-slate-200 rounded text-xs text-slate-900 focus:outline-none focus:border-slate-800 font-semibold">
+                                        ${comps.map(c => `<option value="${c.id}">${c.title}</option>`).join('')}
+                                    </select>
+                                </div>
+
+                                <!-- بطاقة ملخص المرحلة الأولى والأوراق المطلوبة -->
+                                <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                                    <div class="flex items-center justify-between font-bold text-slate-900">
+                                        <span id="newAppStageName">سحب الملف وتسجيل الحساب</span>
+                                        <span id="newAppStagePrice" class="font-mono text-emerald-800">150 ج.م</span>
+                                    </div>
+                                    <div class="text-[10px] text-slate-500">الأوراق المطلوبة لهذه المرحلة:</div>
+                                    <div id="newAppRequiredPapers" class="flex flex-wrap gap-1"></div>
+                                </div>
+
+                                <!-- بيانات العميل -->
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <div>
+                                        <label class="block font-semibold text-slate-700 mb-1">اسم العميل ثلاثي/رباعي *</label>
+                                        <input type="text" id="newAppClientName" placeholder="مثال: يوسف أحمد عبد المنعم" required
+                                            class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs focus:outline-none focus:border-slate-800">
+                                    </div>
+                                    <div>
+                                        <label class="block font-semibold text-slate-700 mb-1">رقم التليفون *</label>
+                                        <input type="tel" id="newAppPhone" placeholder="010XXXXXXXX" required
+                                            class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono focus:outline-none focus:border-slate-800">
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1">الرقم القومي (14 رقم)</label>
+                                    <input type="text" id="newAppNationalId" placeholder="29900000000000" maxlength="14"
+                                        class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono focus:outline-none focus:border-slate-800">
+                                </div>
+
+                                <!-- التحصيل المالي الأولي للمرحلة 1 -->
+                                <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                                    <div class="flex items-center justify-between">
+                                        <label class="font-bold text-slate-800 text-[11px]">المبلغ المحصل الآن:</label>
+                                        <div class="flex items-center gap-1">
+                                            <input type="number" id="newAppPaidAmount" value="150" min="0" step="10"
+                                                class="w-20 px-2 py-1 bg-white border border-slate-300 rounded text-center text-xs font-mono font-bold">
+                                            <span class="text-[10px] text-slate-500">ج.م</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="flex items-center gap-3 pt-1 text-[11px]">
+                                        <label class="flex items-center gap-1 cursor-pointer">
+                                            <input type="radio" name="newAppPaymentMethod" value="كاش" checked class="text-slate-900">
+                                            <span>كاش بالدرج</span>
+                                        </label>
+                                        <label class="flex items-center gap-1 cursor-pointer">
+                                            <input type="radio" name="newAppPaymentMethod" value="فودافون كاش" class="text-slate-900">
+                                            <span>فودافون كاش</span>
+                                        </label>
+                                        <label class="flex items-center gap-1 cursor-pointer">
+                                            <input type="radio" name="newAppPaymentMethod" value="إنستا باي" class="text-slate-900">
+                                            <span>إنستا باي</span>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <!-- الحساب الحكومي المبدئي (اختياري) -->
+                                <div class="grid grid-cols-2 gap-2">
+                                    <div>
+                                        <label class="block text-[10px] text-slate-500 mb-0.5">إيميل الحساب الحكومي</label>
+                                        <input type="text" id="newAppGovEmail" placeholder="اختياري"
+                                            class="w-full px-2 py-1 bg-white border border-slate-200 rounded text-[11px] font-mono">
+                                    </div>
+                                    <div>
+                                        <label class="block text-[10px] text-slate-500 mb-0.5">كلمة مرور الموقع</label>
+                                        <input type="password" id="newAppGovPassword" placeholder="اختياري"
+                                            class="w-full px-2 py-1 bg-white border border-slate-200 rounded text-[11px] font-mono">
+                                    </div>
+                                </div>
+
+                                <div class="flex items-center gap-2 pt-2">
+                                    <button type="submit" class="flex-1 bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-bold py-2.5 px-4 rounded-lg text-xs transition">
+                                        تأكيد وإنشاء ملف التقديم
+                                    </button>
+                                    <button type="button" onclick="window.App.Applications.closeNewAppModal()" class="px-4 py-2.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100 text-xs font-semibold transition">
+                                        إلغاء
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- نافذة تعديل بيانات الحساب الحكومي (Modal - بديل prompt) -->
+                    <div id="govAccountModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
+                        <div class="bg-white rounded-xl max-w-sm w-full p-5 border border-slate-200 shadow-xl">
+                            <div class="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
+                                <h4 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-lock text-slate-500"></i>
+                                    <span>تعديل بيانات الحساب الحكومي</span>
+                                </h4>
+                                <button type="button" onclick="window.App.Applications.closeGovAccountModal()" class="text-slate-400 hover:text-slate-600">
+                                    <i class="fa-solid fa-xmark text-sm"></i>
+                                </button>
+                            </div>
+                            <form onsubmit="window.App.Applications.saveGovAccount(event)" class="space-y-3 text-xs">
+                                <input type="hidden" id="govAccountClientId">
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1">اسم المستخدم / الإيميل</label>
+                                    <input type="text" id="govAccountEmail" required class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded font-mono text-xs focus:outline-none focus:border-[#1E40AF]">
+                                </div>
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1">كلمة المرور</label>
+                                    <input type="text" id="govAccountPassword" required class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded font-mono text-xs focus:outline-none focus:border-[#1E40AF]">
+                                </div>
+                                <div class="flex items-center gap-2 pt-2 border-t border-slate-100">
+                                    <button type="submit" class="flex-1 bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-bold py-2 rounded text-xs transition">
+                                        حفظ التغييرات
+                                    </button>
+                                    <button type="button" onclick="window.App.Applications.closeGovAccountModal()" class="px-3 py-2 border border-slate-300 rounded text-xs text-slate-700">
+                                        إلغاء
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- نافذة تفعيل المرحلة التالية (Modal - بديل prompt - UC-04) -->
+                    <div id="advanceStageModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
+                        <div class="bg-white rounded-xl max-w-sm w-full p-5 border border-slate-200 shadow-xl">
+                            <div class="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
+                                <h4 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-arrow-turn-down text-slate-500"></i>
+                                    <span>تفعيل المرحلة التالية للطلب</span>
+                                </h4>
+                                <button type="button" onclick="window.App.Applications.closeAdvanceStageModal()" class="text-slate-400 hover:text-slate-600">
+                                    <i class="fa-solid fa-xmark text-sm"></i>
+                                </button>
+                            </div>
+                            <form onsubmit="window.App.Applications.saveAdvanceStage(event)" class="space-y-3 text-xs">
+                                <input type="hidden" id="advanceStageAppId">
+                                <input type="hidden" id="advanceStageJson">
+                                <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                                    <div class="text-slate-500 text-[11px]">المرحلة التالية:</div>
+                                    <div id="advanceStageTitle" class="font-bold text-slate-900 text-xs mt-0.5"></div>
+                                    <div class="text-slate-500 text-[11px] mt-1">التكلفة: <span id="advanceStageCost" class="font-bold font-mono text-slate-900"></span></div>
+                                </div>
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1">المبلغ المسدد الآن من العميل (ج.م) *</label>
+                                    <input type="number" id="advanceStagePaidInput" step="1" min="0" required
+                                        class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded font-mono text-xs focus:outline-none focus:border-[#1E40AF]">
+                                    <span class="text-[10px] text-slate-400 mt-0.5 block">أي متبقي سيُسجل كمديونية آجل على حساب العميل</span>
+                                </div>
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1">طريقة التحصيل والدفع</label>
+                                    <select id="advanceStageMethodSelect" class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded text-xs focus:outline-none focus:border-[#1E40AF]">
+                                        <option value="كاش">كاش (نقدي بالدرج)</option>
+                                        <option value="فودافون كاش">فودافون كاش</option>
+                                        <option value="إنستا باي">إنستا باي</option>
+                                        <option value="آجل">آجل بالكامل</option>
+                                    </select>
+                                </div>
+                                <div class="flex items-center gap-2 pt-2 border-t border-slate-100">
+                                    <button type="submit" class="flex-1 bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-bold py-2 rounded text-xs transition">
+                                        تأكيد التفعيل
+                                    </button>
+                                    <button type="button" onclick="window.App.Applications.closeAdvanceStageModal()" class="px-3 py-2 border border-slate-300 rounded text-xs text-slate-700">
+                                        إلغاء
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- نافذة رفع مستند للطلب (Modal - بديل prompt - FR-2.5) -->
+                    <div id="appAttachmentModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
+                        <div class="bg-white rounded-xl max-w-sm w-full p-5 border border-slate-200 shadow-xl">
+                            <div class="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
+                                <h4 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-paperclip text-slate-500"></i>
+                                    <span>رفع مستند أو مرفق للطلب</span>
+                                </h4>
+                                <button type="button" onclick="window.App.Applications.closeAddAttachmentModal()" class="text-slate-400 hover:text-slate-600">
+                                    <i class="fa-solid fa-xmark text-sm"></i>
+                                </button>
+                            </div>
+                            <form onsubmit="window.App.Applications.saveAttachment(event)" class="space-y-3 text-xs">
+                                <input type="hidden" id="attachmentAppId">
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1">اسم أو وصف المستند *</label>
+                                    <input type="text" id="attachmentDocName" placeholder="مثال: شهادة_الميلاد_المميكنة.jpg" required
+                                        class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded text-xs focus:outline-none focus:border-[#1E40AF]">
+                                </div>
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1">اختيار ملف حقيقي للمعاينة</label>
+                                    <input type="file" id="attachmentFileInput" accept="image/*,.pdf" onchange="window.App.Applications.onAttachmentFileSelected(this)"
+                                        class="w-full text-xs text-slate-600 file:mr-0 file:ml-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200">
+                                </div>
+                                <div class="flex items-center gap-2 pt-2 border-t border-slate-100">
+                                    <button type="submit" class="flex-1 bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-bold py-2 rounded text-xs transition">
+                                        إضافة المستند
+                                    </button>
+                                    <button type="button" onclick="window.App.Applications.closeAddAttachmentModal()" class="px-3 py-2 border border-slate-300 rounded text-xs text-slate-700">
+                                        إلغاء
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- صندوق ملاحظات حالات الاستخدام (UC-03, UC-04, UC-06) كمرجع للاختبار -->
+                    <div class="mt-8 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
+                        <div class="font-bold text-slate-900 mb-1 flex items-center gap-2">
+                            <i class="fa-solid fa-clipboard-check text-slate-600"></i>
+                            <span>مرجع اختبار حالات الاستخدام لموديول التقديمات (Mini-CRM):</span>
+                        </div>
+                        <ul class="list-disc list-inside space-y-1 text-slate-600 text-[11px] mr-2">
+                            <li><strong>إنشاء طلب داخل المكتبة (UC-03):</strong> اضغط على زر "إنشاء طلب تقديم جديد"، اختر المسابقة (معاوني أمن، حربية)، حدد المبلغ المدفوع ليتم قيد المتبقي كمديونية آجل، ويبدأ الطلب بحالة "جاري التنفيذ".</li>
+                            <li><strong>دورة العمل وترقية المراحل (UC-04 & FR-2.2):</strong> افتح أي طلب واضغط "ملف الطلب والعميل"، ستجد خط المراحل التفاعلي وزر "تفعيل المرحلة التالية" لحساب المرحلة الجديدة وفصل رسومها.</li>
+                            <li><strong>حفظ الحسابات الحكومية والبطاقة الأمانة (FR-2.4):</strong> يمكنك إدخال إيميل وباسورد موقع الوزارة مع إمكانية إظهارهم ونسخهم بضغطة واحدة، وتفعيل شيك بوكس "ترك بطاقة أمانة".</li>
+                            <li><strong>تحديث المواعيد ورسائل الواتساب السريعة (UC-06 & FR-2.6):</strong> اختر قالباً جاهزاً للميعاد واضغط "حفظ ونشر للبوابة" لتسمع فوراً في بوابة العميل، أو انقر "واتساب سريع" ليفتح wa.me برسالة جاهزة.</li>
+                        </ul>
+                    </div>
+
+                </div>
+            `;
+
+            this.renderList();
+            if (this.activeAppModalId) {
+                this.renderAppDetailsModalContent(this.activeAppModalId);
+                const modal = document.getElementById('appDetailsModal');
+                if (modal) {
+                    modal.classList.remove('hidden');
+                    modal.classList.add('flex');
+                }
+            }
+        },
+
+        // البحث الفوري مع تحديث القائمة دون فقدان focus
+        onSearchInput: function (val) {
+            this.searchQuery = val;
+            this.renderList();
+        },
+
+        // رسم قائمة بطاقات التقديمات فقط
+        renderList: function () {
+            const container = document.getElementById('appsListContainer');
+            if (!container) return;
+
+            const apps = window.App.Store.get('applications') || [];
+            const q = (this.searchQuery || '').trim().toLowerCase();
+            const filter = this.selectedFilter;
+            const compFilter = this.selectedCompetitionId;
+
+            const filteredApps = apps.filter(a => {
+                if (compFilter !== 'all' && a.competitionId !== compFilter) return false;
+                if (filter === 'review' && a.status !== 'قيد مراجعة الدفع') return false;
+                if (filter === 'in_progress' && (
+                    a.status !== 'جاري التنفيذ' && 
+                    a.status !== 'تم عمل الحساب - بانتظار القبول' && 
+                    a.status !== 'مطلوب أوراق المرحلة التالية' && 
+                    a.status !== 'بانتظار الحضور للدفع بالمكتبة'
+                )) return false;
+                if (filter === 'completed' && a.status !== 'مكتمل') return false;
+
+                if (q) {
+                    const matchName = (a.clientName || '').toLowerCase().includes(q);
+                    const matchNat = (a.nationalId || '').includes(q);
+                    const matchPhone = (a.phone || '').includes(q);
+                    const matchId = (a.id || '').toLowerCase().includes(q);
+                    return matchName || matchNat || matchPhone || matchId;
+                }
+                return true;
+            });
+
+            if (filteredApps.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white border border-slate-200 rounded-xl p-12 text-center text-slate-400 text-xs">
+                        <i class="fa-solid fa-folder-open text-slate-300 text-3xl mb-2 block"></i>
+                        لا توجد طلبات تقديم مطابقة للبحث أو الفلتر المختار.
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filteredApps.map(app => {
+                const isPending = app.status === 'قيد مراجعة الدفع';
+                const isDone = app.status === 'مكتمل';
+                const cleanPhone = (app.phone || '').replace(/[^0-9]/g, '');
+                const waNumber = cleanPhone.startsWith('0') ? '2' + cleanPhone : cleanPhone;
+                const waLink = waNumber ? `https://wa.me/${waNumber}?text=${encodeURIComponent(`بخصوص تقديمك على (${app.competitionTitle}):\n${app.lastMessage}`)}` : '#';
+
+                return `
+                    <div class="bg-white border border-slate-200 rounded-xl p-4 hover:border-slate-400 transition text-xs space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                            <div class="flex items-center gap-2.5">
+                                <span class="font-mono font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">#${app.id}</span>
+                                <h3 class="font-bold text-slate-900 text-sm">${app.competitionTitle}</h3>
+                                <span class="text-[11px] px-2 py-0.5 rounded font-semibold border ${
+                                    isDone ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
+                                    isPending ? 'bg-amber-50 text-amber-800 border-amber-200' :
+                                    'bg-blue-50 text-blue-800 border-blue-200'
+                                }">
+                                    ${app.status}
+                                </span>
+                            </div>
+
+                            <div class="flex items-center gap-2">
+                                ${isPending ? `
+                                    <button onclick="window.App.Applications.confirmPayment('${app.id}')"
+                                        class="bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-semibold py-1.5 px-3 rounded-lg text-xs transition flex items-center gap-1.5 shadow-xs">
+                                        <i class="fa-solid fa-check text-xs"></i>
+                                        <span>تأكيد التحويل</span>
+                                    </button>
+                                ` : ''}
+                                <button onclick="window.App.Applications.showAppDetailsModal('${app.id}')"
+                                    class="bg-slate-900 hover:bg-slate-800 text-white font-semibold py-1.5 px-3 rounded text-xs transition flex items-center gap-1.5 shadow-xs">
+                                    <i class="fa-solid fa-eye text-xs"></i>
+                                    <span>ملف الطلب والعميل</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- بيانات سريعة عن الطلب -->
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                            <div>
+                                <span class="text-slate-400 block">اسم العميل:</span>
+                                <span class="font-bold text-slate-900">${app.clientName}</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 block">رقم التليفون:</span>
+                                <span class="font-mono text-slate-800">${app.phone || 'بدون تليفون'}</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 block">المرحلة الحالية:</span>
+                                <span class="font-semibold text-slate-800">${app.currentStageName}</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 block">الماليات:</span>
+                                ${app.remainingDebt > 0 ? `
+                                    <span class="inline-block text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded font-bold font-mono mt-0.5">
+                                        متبقي آجل: ${app.remainingDebt} ج.م
+                                    </span>
+                                ` : `
+                                    <span class="text-[10px] text-emerald-700 font-medium">خالص الرسوم</span>
+                                `}
+                            </div>
+                        </div>
+
+                        <!-- شريط الرسالة الأخيرة -->
+                        <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
+                            <div class="truncate max-w-xl">
+                                <span class="font-semibold text-slate-700">آخر إشعار للعميل:</span>
+                                <span class="text-slate-500 mr-1">${app.lastMessage || 'لا توجد رسائل مسجلة'}</span>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                ${cleanPhone ? `
+                                    <a href="${waLink}" target="_blank" class="text-emerald-700 hover:text-emerald-800 font-bold ml-2" title="محادثة واتساب">
+                                        <i class="fa-brands fa-whatsapp text-sm"></i>
+                                    </a>
+                                ` : ''}
+                                <span class="text-slate-400">${(app.attachments || []).length} مرفقات</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        },
+
+        setFilter: function (filter) {
+            this.selectedFilter = filter;
+            this.render();
+        },
+
+        setCompFilter: function (compId) {
+            this.selectedCompetitionId = compId;
+            this.render();
+        }
+    };
+
+    window.App.Applications = Applications;
+})();

@@ -1,0 +1,948 @@
+/**
+ * pos.js - موديول الكاشير والتصوير والبيع السريع (POS & Quick Sales)
+ * المرحلة 2 - تغطية المتطلبات: FR-1.1, FR-1.2, FR-1.3, FR-1.4 وحالة الاستخدام UC-02
+ * ستايل برودكت نظيف ومريح للعين (Human Product Design)
+ */
+
+(function () {
+    window.App = window.App || {};
+
+    const POS = {
+        cart: [],
+        currentCategory: 'all',
+        searchQuery: '',
+        clientSearchQuery: '',
+        selectedPaymentMethod: 'كاش',
+        selectedClientId: '',
+        paidAmountInput: 0,
+        manualDiscount: 0,
+
+        init: function () {
+            this.bindEvents();
+        },
+
+        bindEvents: function () {
+            window.App.Store.subscribe(() => {
+                if (window.App.router && window.App.router.currentView === 'pos') {
+                    this.render();
+                }
+            });
+
+            // إغلاق قائمة البحث عند النقر بالخارج
+            document.addEventListener('click', (e) => {
+                const list = document.getElementById('clientSearchResultsList');
+                const input = document.getElementById('clientSearchInput');
+                if (list && input && !list.contains(e.target) && e.target !== input) {
+                    list.classList.add('hidden');
+                }
+            });
+        },
+
+        // إضافة صنف للسلة
+        addToCart: function (productId) {
+            const currentShift = window.App.Store.get('currentShift');
+            if (!currentShift || currentShift.status !== 'open') {
+                window.App.showToast('لا يمكن إجراء بيع والوردية مغلقة. يرجى فتح وردية أولاً.', 'error');
+                return;
+            }
+
+            const products = window.App.Store.get('products') || [];
+            const product = products.find(p => p.id === productId);
+            if (!product) return;
+
+            // التحقق من المخزون للأدوات المكتبية (غير الخدمات)
+            if (!product.isService && product.stock <= 0) {
+                window.App.showToast(`عفواً، لقد نفدت كمية ${product.name} من المخزن!`, 'error');
+                return;
+            }
+
+            const existingIndex = this.cart.findIndex(item => item.id === productId);
+            if (existingIndex > -1) {
+                // إذا كان منتج غير خدمة، نتحقق من ألا يتجاوز المخزون
+                if (!product.isService && this.cart[existingIndex].qty >= product.stock) {
+                    window.App.showToast(`الكمية المتاحة في المخزن فقط هي ${product.stock}`, 'error');
+                    return;
+                }
+                this.cart[existingIndex].qty += 1;
+                this.cart[existingIndex].total = this.cart[existingIndex].qty * this.cart[existingIndex].unitPrice;
+            } else {
+                this.cart.push({
+                    id: product.id,
+                    name: product.name,
+                    code: product.code,
+                    isService: product.isService,
+                    unitPrice: product.sellPrice,
+                    customUnitPrice: product.sellPrice,
+                    qty: 1,
+                    total: product.sellPrice
+                });
+            }
+
+            this.render();
+        },
+
+        // تعديل كمية صنف
+        updateQty: function (productId, delta) {
+            const item = this.cart.find(i => i.id === productId);
+            if (!item) return;
+
+            const products = window.App.Store.get('products') || [];
+            const prod = products.find(p => p.id === productId);
+
+            const newQty = item.qty + delta;
+            if (newQty <= 0) {
+                this.removeFromCart(productId);
+                return;
+            }
+
+            // فحص المخزون للأدوات المكتبية
+            if (prod && !prod.isService && newQty > prod.stock) {
+                window.App.showToast(`أقصى كمية متاحة في المخزن هي ${prod.stock}`, 'error');
+                return;
+            }
+
+            item.qty = newQty;
+            item.total = item.qty * item.customUnitPrice;
+            this.render();
+        },
+
+        // تعديل السعر يدوياً لخدمات التصوير والطباعة (FR-1.2)
+        updateServiceTotal: function (productId, newTotal) {
+            const item = this.cart.find(i => i.id === productId);
+            if (!item) return;
+
+            const val = parseFloat(newTotal);
+            if (isNaN(val) || val < 0) return;
+
+            item.total = val;
+            item.customUnitPrice = item.qty > 0 ? (val / item.qty) : val;
+            this.render();
+        },
+
+        // حذف صنف من السلة
+        removeFromCart: function (productId) {
+            this.cart = this.cart.filter(i => i.id !== productId);
+            this.render();
+        },
+
+        // تفريغ السلة
+        clearCart: function () {
+            this.cart = [];
+            this.manualDiscount = 0;
+            this.selectedPaymentMethod = 'كاش';
+            this.selectedClientId = '';
+            this.clientSearchQuery = '';
+            this.paidAmountInput = 0;
+            this.render();
+        },
+
+        // تطبيق خصم يدوي فوري دون إعادة رسم الشاشة للحفاظ على الـ Focus
+        applyDiscount: function (amount) {
+            this.manualDiscount = Math.max(0, parseFloat(amount) || 0);
+            this.updateTotalsDOM();
+        },
+
+        // إدخال المبلغ المسدد نقداً دون إعادة رسم الشاشة للحفاظ على الـ Focus
+        onPaidAmountInput: function (val) {
+            this.paidAmountInput = parseFloat(val) || 0;
+            this.updateTotalsDOM();
+        },
+
+        // تحديث إجماليات السلة في الـ DOM مباشرة
+        updateTotalsDOM: function () {
+            const summary = this.getCartSummary();
+            const subtotalEl = document.getElementById('posSubtotalDisplay');
+            const totalEl = document.getElementById('posTotalDisplay');
+            const checkoutBtnSpan = document.getElementById('posCheckoutBtnText');
+            const remainingDebtEl = document.getElementById('posRemainingDebtDisplay');
+            const paidInputEl = document.getElementById('posPaidAmountInput');
+
+            if (subtotalEl) subtotalEl.textContent = summary.subtotal.toFixed(1) + ' ج.م';
+            if (totalEl) totalEl.textContent = summary.total.toFixed(1) + ' ج.م';
+            if (checkoutBtnSpan) checkoutBtnSpan.textContent = `إتمام عملية البيع (${summary.total.toFixed(1)} ج.م)`;
+
+            if (remainingDebtEl) {
+                const paid = paidInputEl ? (parseFloat(paidInputEl.value) || 0) : (this.paidAmountInput || 0);
+                const debt = Math.max(0, summary.total - paid);
+                remainingDebtEl.textContent = debt.toFixed(1) + ' ج.م';
+            }
+        },
+
+        // الحسابات المالية للسلة
+        getCartSummary: function () {
+            const subtotal = this.cart.reduce((sum, item) => sum + item.total, 0);
+            const discount = Math.min(this.manualDiscount, subtotal);
+            const total = Math.max(0, subtotal - discount);
+            return { subtotal, discount, total };
+        },
+
+        // معالجة البحث الفوري الذكي (FR-1.1: باركود + كود مختصر + اسم)
+        handleSearch: function (query) {
+            this.searchQuery = (query || '').trim().toLowerCase();
+            const products = window.App.Store.get('products') || [];
+
+            // إذا كان المدخل مطابقاً بالضبط لكود مختصر أو باركود وتم ضغط Enter
+            if (this.searchQuery.length >= 2) {
+                const exactMatch = products.find(p => 
+                    (p.code && p.code.toLowerCase() === this.searchQuery) ||
+                    (p.barcode && p.barcode === this.searchQuery)
+                );
+                // إذا تم التطابق التام، يمكن إضافته
+            }
+            this.renderProductsList();
+        },
+
+        // إضافة صنف بالباركود أو الكود عند الضغط على Enter في حقل البحث
+        handleSearchEnter: function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const q = this.searchQuery.trim();
+                if (!q) return;
+
+                const products = window.App.Store.get('products') || [];
+                const match = products.find(p => 
+                    (p.code && p.code.toLowerCase() === q) ||
+                    (p.barcode && p.barcode === q) ||
+                    p.name.toLowerCase().includes(q)
+                );
+
+                if (match) {
+                    this.searchQuery = '';
+                    const searchInput = document.getElementById('posSearchInput');
+                    if (searchInput) searchInput.value = '';
+                    this.addToCart(match.id);
+                    window.App.showToast(`تمت إضافة: ${match.name}`, 'success');
+                } else {
+                    window.App.showToast('لم يتم العثور على صنف يطابق هذا الكود أو الاسم', 'error');
+                }
+            }
+        },
+
+        // معالجة البحث السريع والحي عن العميل
+        onClientSearchInput: function (val) {
+            this.clientSearchQuery = val;
+            this.renderClientSearchDropdown();
+        },
+
+        onClientSearchKeyDown: function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const q = (this.clientSearchQuery || '').trim();
+                if (!q) return;
+
+                const clients = window.App.Store.get('clients') || [];
+                const match = clients.find(c => 
+                    c.name.toLowerCase() === q.toLowerCase() || 
+                    (c.phone && c.phone === q)
+                );
+
+                if (match) {
+                    this.selectClient(match.id);
+                } else {
+                    this.quickCreateClientInline(q);
+                }
+            }
+        },
+
+        selectClient: function (clientId) {
+            this.selectedClientId = clientId;
+            this.clientSearchQuery = '';
+            this.render();
+        },
+
+        clearSelectedClient: function () {
+            this.selectedClientId = '';
+            this.clientSearchQuery = '';
+            this.render();
+        },
+
+        // إضافة تلقائية وسريعة لعميل جديد بمجرد كتابة اسمه
+        quickCreateClientInline: function (name) {
+            const trimmed = (name || '').trim();
+            if (!trimmed) return;
+
+            let clientName = trimmed;
+            let clientPhone = '';
+            if (/^[0-9+]{8,15}$/.test(trimmed)) {
+                clientPhone = trimmed;
+                clientName = 'عميل ' + trimmed;
+            }
+
+            const newClient = window.App.Store.createQuickClient(clientName, clientPhone);
+            this.selectedClientId = newClient.id;
+            this.clientSearchQuery = '';
+            window.App.showToast(`تمت إضافة العميل الجديد "${newClient.name}" تلقائياً وحفظه بالسيستم`, 'success');
+            this.render();
+        },
+
+        renderClientSearchDropdown: function () {
+            const container = document.getElementById('clientSearchResultsList');
+            if (!container) return;
+
+            const clients = window.App.Store.get('clients') || [];
+            const q = (this.clientSearchQuery || '').trim().toLowerCase();
+
+            const matches = clients.filter(c => {
+                if (!q) return true;
+                return c.name.toLowerCase().includes(q) || (c.phone && c.phone.includes(q));
+            });
+
+            let html = '';
+
+            if (q) {
+                const exactMatch = clients.find(c => c.name.toLowerCase() === q);
+                if (!exactMatch) {
+                    html += `
+                        <div onclick="window.App.POS.quickCreateClientInline('${this.clientSearchQuery.replace(/'/g, "\\'")}')"
+                            class="p-2.5 bg-emerald-50 hover:bg-emerald-100 border-b border-emerald-200 text-emerald-900 cursor-pointer flex items-center justify-between transition group font-medium text-xs">
+                            <div class="flex items-center gap-1.5">
+                                <i class="fa-solid fa-user-plus text-emerald-700 text-xs"></i>
+                                <span>إضافة <strong>"${this.clientSearchQuery}"</strong> كعميل جديد تلقائياً</span>
+                            </div>
+                            <span class="text-[10px] bg-emerald-200 text-emerald-900 px-1.5 py-0.5 rounded font-bold">إضافة وحفظ</span>
+                        </div>
+                    `;
+                }
+            }
+
+            if (matches.length > 0) {
+                html += matches.map(c => `
+                    <div onclick="window.App.POS.selectClient('${c.id}')"
+                        class="p-2 hover:bg-slate-100 cursor-pointer border-b border-slate-100 flex items-center justify-between text-xs transition">
+                        <div>
+                            <div class="font-bold text-slate-800">${c.name}</div>
+                            <div class="text-[10px] text-slate-500 font-mono">${c.phone || 'بدون هاتف'}</div>
+                        </div>
+                        <div class="text-left font-mono text-[11px] ${c.totalDebt > 0 ? 'text-amber-800 font-bold' : 'text-slate-400'}">
+                            ${c.totalDebt > 0 ? `عليه: ${c.totalDebt} ج.م` : 'خالص'}
+                        </div>
+                    </div>
+                `).join('');
+            } else if (!q) {
+                html += `<div class="p-3 text-center text-slate-400 text-xs">ابحث بالاسم أو رقم التليفون، أو اكتب اسماً جديداً...</div>`;
+            }
+
+            container.innerHTML = html;
+            container.classList.remove('hidden');
+        },
+
+        // إتمام عملية البيع (FR-1.3, FR-1.4, UC-02)
+        completeCheckout: function () {
+            if (this.cart.length === 0) {
+                window.App.showToast('السلة فارغة! أضف أصنافاً أولاً', 'error');
+                return;
+            }
+
+            const currentShift = window.App.Store.get('currentShift');
+            if (!currentShift || currentShift.status !== 'open') {
+                window.App.showToast('لا توجد وردية مفتوحة للدرج!', 'error');
+                return;
+            }
+
+            const { subtotal, discount, total } = this.getCartSummary();
+            const method = this.selectedPaymentMethod;
+
+            let paidAmount = total;
+            let remainingDebt = 0;
+            let clientName = null;
+
+            // في حالة الآجل أو الدفع الجزئي
+            if (method === 'آجل' || method === 'دفع جزئي') {
+                // إذا لم يكن العميل محدداً، لكن الموظف كتب اسماً في خانة البحث ولم يضغط "إضافة"
+                if (!this.selectedClientId && this.clientSearchQuery.trim()) {
+                    const autoClient = window.App.Store.createQuickClient(this.clientSearchQuery.trim());
+                    this.selectedClientId = autoClient.id;
+                    clientName = autoClient.name;
+                    window.App.showToast(`تم تسجيل العميل "${clientName}" تلقائياً في النظام`, 'info');
+                }
+
+                if (!this.selectedClientId) {
+                    window.App.showToast('يجب اختيار أو كتابة اسم العميل لتسجيل المديونية (الآجل) على حسابه', 'error');
+                    return;
+                }
+                const clients = window.App.Store.get('clients') || [];
+                const client = clients.find(c => c.id === this.selectedClientId);
+                if (!client) {
+                    window.App.showToast('العميل المحدد غير موجود', 'error');
+                    return;
+                }
+                clientName = client.name;
+                paidAmount = Math.max(0, parseFloat(this.paidAmountInput) || 0);
+                remainingDebt = Math.max(0, total - paidAmount);
+            }
+
+            try {
+                const sale = window.App.Store.recordSale({
+                    items: JSON.parse(JSON.stringify(this.cart)),
+                    subtotal,
+                    discount,
+                    total,
+                    paymentMethod: method,
+                    paidAmount,
+                    remainingDebt,
+                    clientId: this.selectedClientId || null,
+                    clientName: clientName
+                });
+
+                window.App.showToast(
+                    `تم تسجيل الفاتورة #${sale.id} بنجاح بمبلغ ${total} ج.م (${method})`,
+                    'success'
+                );
+
+                this.clearCart();
+            } catch (err) {
+                window.App.showToast(err.message, 'error');
+            }
+        },
+
+        // فتح نافذة منبثقة سريعة لإضافة عميل جديد
+        showQuickClientModal: function () {
+            const modal = document.getElementById('posQuickClientModal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        },
+
+        closeQuickClientModal: function () {
+            const modal = document.getElementById('posQuickClientModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        },
+
+        saveQuickClient: function (e) {
+            e.preventDefault();
+            const name = document.getElementById('quickClientName').value.trim();
+            const phone = document.getElementById('quickClientPhone').value.trim();
+            const natId = document.getElementById('quickClientNationalId').value.trim();
+
+            if (!name) {
+                window.App.showToast('اسم العميل مطلوب', 'error');
+                return;
+            }
+
+            const newClient = window.App.Store.createQuickClient(name, phone, natId);
+            this.selectedClientId = newClient.id;
+            this.closeQuickClientModal();
+            window.App.showToast(`تم إنشاء ملف العميل: ${newClient.name}`, 'success');
+            this.render();
+        },
+
+        // رسم شاشة الـ POS بالكامل
+        render: function () {
+            const container = document.getElementById('view-pos');
+            if (!container) return;
+
+            const currentShift = window.App.Store.get('currentShift');
+            const currentUser = window.App.Store.get('currentUser');
+
+            // إذا لم يكن هناك وردية مفتوحة
+            if (!currentShift || currentShift.status !== 'open') {
+                container.innerHTML = `
+                    <div class="max-w-xl mx-auto my-12 bg-white rounded-xl border border-slate-200 p-8 text-center">
+                        <div class="w-12 h-12 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center text-xl mx-auto mb-3">
+                            <i class="fa-solid fa-lock"></i>
+                        </div>
+                        <h3 class="text-base font-bold text-slate-900 mb-1">الوردية مغلقة حالياً</h3>
+                        <p class="text-xs text-slate-500 max-w-sm mx-auto mb-5">
+                            لا يمكن استخدام شاشة الكاشير والبيع السريع إلا بعد فتح وردية وتحديد عهدة الفكة بالدرج لضبط الحسابات (حالة الاستخدام UC-01).
+                        </p>
+                        ${currentUser ? `
+                            <button onclick="window.App.Auth.showOpenShiftModal()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 px-5 rounded-lg text-xs transition inline-flex items-center gap-2">
+                                <i class="fa-solid fa-key"></i>
+                                <span>فتح وردية جديدة للدرج</span>
+                            </button>
+                        ` : `
+                            <button onclick="window.App.router.navigate('auth')" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 px-5 rounded-lg text-xs transition inline-flex items-center gap-2">
+                                <span>تسجيل الدخول أولاً</span>
+                            </button>
+                        `}
+                    </div>
+                `;
+                return;
+            }
+
+            const { subtotal, discount, total } = this.getCartSummary();
+            const clients = window.App.Store.get('clients') || [];
+            const sales = window.App.Store.get('sales') || [];
+            const currentShiftSales = sales.filter(s => s.shiftId === currentShift.id);
+
+            container.innerHTML = `
+                <!-- شاشة الكاشير الرئيسية: تقسيم احترافي مريح (يمين كتالوج وبحث - يسار سلة وتحصيل) -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+                    <!-- العمود الأيمن: البحث السريع + أزرار الخدمات الشائعة + قائمة المنتجات (8 أعمدة) -->
+                    <div class="lg:col-span-7 xl:col-span-8 space-y-4">
+                        
+                        <!-- 1. شريط البحث الموحد (FR-1.1: باركود + كود + اسم) -->
+                        <div class="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-3">
+                            <div class="relative flex-1 min-w-[220px]">
+                                <span class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
+                                    <i class="fa-solid fa-barcode text-sm"></i>
+                                </span>
+                                <input type="text" id="posSearchInput" 
+                                    placeholder="بحث فوري: امسح الباركود، الكود (101)، أو اسم الصنف... [Enter للإضافة]"
+                                    value="${this.searchQuery}"
+                                    oninput="window.App.POS.handleSearch(this.value)"
+                                    onkeydown="window.App.POS.handleSearchEnter(event)"
+                                    class="w-full pr-9 pl-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-slate-800 focus:ring-1 focus:ring-slate-800 transition">
+                            </div>
+
+                            <!-- تصنيفات سريعة -->
+                            <div class="flex items-center gap-1">
+                                <button onclick="window.App.POS.setCategory('all')" class="px-2.5 py-1.5 rounded text-[11px] font-semibold transition ${this.currentCategory === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                                    الكل
+                                </button>
+                                <button onclick="window.App.POS.setCategory('print')" class="px-2.5 py-1.5 rounded text-[11px] font-semibold transition ${this.currentCategory === 'print' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                                    تصوير وطباعة
+                                </button>
+                                <button onclick="window.App.POS.setCategory('stationery')" class="px-2.5 py-1.5 rounded text-[11px] font-semibold transition ${this.currentCategory === 'stationery' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                                    أدوات مكتبية
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 2. أزرار البيع السريع (Quick Actions - الأكثر طلباً في المكتبة) -->
+                        <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-bolt text-slate-500 text-xs"></i>
+                                    <span>أزرار البيع السريع (ضغطة واحدة)</span>
+                                </span>
+                                <span class="text-[11px] text-slate-400">الخدمات الأكثر تكراراً</span>
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                                ${(() => {
+                                    const allProds = window.App.Store.get('products') || [];
+                                    const quickIds = ['p1', 'p2', 'p3', 'p5'];
+                                    const quickItems = quickIds.map(id => allProds.find(p => p.id === id)).filter(Boolean);
+                                    return quickItems.map(item => `
+                                        <button onclick="window.App.POS.addToCart('${item.id}')" class="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-right transition flex flex-col justify-between h-16 group">
+                                            <div class="flex items-center justify-between w-full">
+                                                <span class="text-[10px] font-mono bg-white px-1 py-0.5 rounded border border-slate-200 text-slate-500">${item.code || 'SVC'}</span>
+                                                <span class="text-sm font-bold text-slate-900 font-mono">${item.sellPrice} ج.م</span>
+                                            </div>
+                                            <div class="text-[13px] font-semibold text-slate-800 truncate">${item.name}</div>
+                                        </button>
+                                    `).join('');
+                                })()}
+                            </div>
+                        </div>
+
+                        <!-- 3. شبكة المنتجات والخدمات المتاحة -->
+                        <div class="bg-white border border-slate-200 rounded-xl p-4">
+                            <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                                <h3 class="text-xs font-bold text-slate-900">قائمة الأصناف والخدمات</h3>
+                                <span class="text-[11px] text-slate-400">انقر على أي صنف لإضافته مباشرة للسلة</span>
+                            </div>
+
+                            <div id="posProductsContainer" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                                <!-- سيتم تعبئتها بواسطة renderProductsList -->
+                            </div>
+                        </div>
+
+                        <!-- 4. جدول آخر فواتير الوردية الحالية -->
+                        <div class="bg-white border border-slate-200 rounded-xl p-4">
+                            <div class="flex items-center justify-between mb-3">
+                                <h4 class="text-xs font-bold text-slate-900">آخر فواتير الوردية الحالية (${currentShiftSales.length})</h4>
+                                <span class="text-[11px] text-slate-500 font-mono">إجمالي المبيعات: ${currentShift.cashSales || 0} ج.م كاش</span>
+                            </div>
+                            ${currentShiftSales.length === 0 ? `
+                                <div class="text-center py-6 text-slate-400 text-xs">لا توجد عمليات بيع مسجلة في هذه الوردية بعد.</div>
+                            ` : `
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-right text-xs">
+                                        <thead>
+                                            <tr class="border-b border-slate-200 text-slate-500 font-medium">
+                                                <th class="pb-2">رقم الفاتورة</th>
+                                                <th class="pb-2">الوقت</th>
+                                                <th class="pb-2">طريقة الدفع</th>
+                                                <th class="pb-2">الأصناف</th>
+                                                <th class="pb-2 text-left">الإجمالي</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-slate-100">
+                                            ${currentShiftSales.slice(0, 5).map(sale => `
+                                                <tr>
+                                                    <td class="py-2 font-mono font-bold text-slate-800">#${sale.id}</td>
+                                                    <td class="py-2 text-slate-500 text-[11px]">${sale.timestamp.split(' ')[1] || sale.timestamp}</td>
+                                                    <td class="py-2">
+                                                        <span class="inline-block px-2 py-0.5 rounded text-[10px] font-medium ${
+                                                            sale.paymentMethod === 'كاش' ? 'bg-slate-100 text-slate-700' :
+                                                            sale.paymentMethod === 'آجل' ? 'bg-amber-50 text-amber-800 border border-amber-200' :
+                                                            'bg-blue-50 text-blue-800'
+                                                        }">
+                                                            ${sale.paymentMethod}
+                                                            ${sale.clientName ? `(${sale.clientName})` : ''}
+                                                        </span>
+                                                    </td>
+                                                    <td class="py-2 text-slate-600 truncate max-w-[150px]">
+                                                        ${sale.items.map(i => `${i.name} (${i.qty})`).join('، ')}
+                                                    </td>
+                                                    <td class="py-2 text-left font-bold font-mono text-slate-900">${sale.total} ج.م</td>
+                                                </tr>
+                                            `).join('')}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            `}
+                        </div>
+
+                    </div>
+
+                    <!-- العمود الأيسر: السلة الحالية + التسعير المرن + خيارات الدفع والآجل (4 أعمدة) -->
+                    <div class="lg:col-span-5 xl:col-span-4 bg-white border border-slate-200 rounded-xl p-4 sticky top-16 space-y-4">
+                        
+                        <!-- هيدر السلة -->
+                        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                            <div class="flex items-center gap-2">
+                                <div class="w-7 h-7 rounded bg-slate-100 text-slate-800 flex items-center justify-center text-xs">
+                                    <i class="fa-solid fa-receipt"></i>
+                                </div>
+                                <h3 class="text-xs font-bold text-slate-900">الفاتورة الحالية</h3>
+                            </div>
+                            ${this.cart.length > 0 ? `
+                                <button onclick="window.App.POS.clearCart()" class="text-[11px] text-red-600 hover:text-red-700 font-medium">
+                                    تفريغ السلة
+                                </button>
+                            ` : ''}
+                        </div>
+
+                        <!-- قائمة عناصر السلة -->
+                        <div class="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                            ${this.cart.length === 0 ? `
+                                <div class="text-center py-8 text-slate-400 text-xs">
+                                    <i class="fa-solid fa-cart-shopping text-slate-300 text-2xl mb-2 block"></i>
+                                    السلة فارغة حالياً. اختر أصنافاً من اليمين لبدء الفاتورة.
+                                </div>
+                            ` : this.cart.map(item => `
+                                <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-2">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div class="flex-1">
+                                            <div class="font-bold text-slate-900 leading-snug">${item.name}</div>
+                                            <span class="text-[10px] text-slate-500 font-mono">${item.unitPrice} ج.م / للوحدة</span>
+                                        </div>
+                                        <button onclick="window.App.POS.removeFromCart('${item.id}')" class="text-slate-400 hover:text-red-600 p-1">
+                                            <i class="fa-solid fa-xmark text-xs"></i>
+                                        </button>
+                                    </div>
+
+                                    <!-- أزرار التحكم بالكمية وتعديل السعر -->
+                                    <div class="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                                        <div class="flex items-center gap-1.5">
+                                            <button onclick="window.App.POS.updateQty('${item.id}', -1)" class="w-7 h-7 rounded bg-white border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-100 text-xs font-bold transition">
+                                                -
+                                            </button>
+                                            <span class="w-8 text-center font-bold font-mono text-slate-900 text-sm">${item.qty}</span>
+                                            <button onclick="window.App.POS.updateQty('${item.id}', 1)" class="w-7 h-7 rounded bg-white border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-100 text-xs font-bold transition">
+                                                +
+                                            </button>
+                                        </div>
+
+                                        <!-- إذا كانت خدمة تصوير/طباعة: خانة تعديل الإجمالي يدوياً (FR-1.2) -->
+                                        ${item.isService ? `
+                                            <div class="flex items-center gap-1">
+                                                <span class="text-[10px] text-slate-400">الإجمالي:</span>
+                                                <input type="number" step="0.5" min="0" value="${item.total}"
+                                                    onchange="window.App.POS.updateServiceTotal('${item.id}', this.value)"
+                                                    title="مرونة تسعير التصوير: يمكنك تعديل الإجمالي يدوياً للعميل دون قيود"
+                                                    class="w-16 px-1.5 py-0.5 bg-white border border-slate-300 rounded text-center text-xs font-bold font-mono text-slate-900 focus:outline-none focus:border-slate-800">
+                                                <span class="text-[10px] text-slate-500">ج.م</span>
+                                            </div>
+                                        ` : `
+                                            <span class="font-bold font-mono text-slate-900 text-sm">${item.total} ج.م</span>
+                                        `}
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+
+                        <!-- الحسابات المالية (الإجمالي، الخصم، الصافي) -->
+                        <div class="pt-3 border-t border-slate-200 space-y-2 text-xs">
+                            <div class="flex items-center justify-between text-slate-600">
+                                <span>المجموع الفرعي:</span>
+                                <span id="posSubtotalDisplay" class="font-bold font-mono text-sm">${subtotal.toFixed(1)} ج.م</span>
+                            </div>
+
+                            <!-- خصم يدوي فوري -->
+                            <div class="flex items-center justify-between text-slate-600">
+                                <span class="flex items-center gap-1">
+                                    <span>خصم فوري:</span>
+                                </span>
+                                <div class="flex items-center gap-1">
+                                    <input type="number" min="0" step="1" value="${this.manualDiscount || ''}" placeholder="0"
+                                        oninput="window.App.POS.applyDiscount(this.value)"
+                                        class="w-16 px-1.5 py-0.5 bg-slate-50 border border-slate-200 rounded text-center text-xs font-mono focus:bg-white focus:outline-none focus:border-slate-800">
+                                    <span class="text-[10px] text-slate-400">ج.م</span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center justify-between pt-2 border-t border-slate-200 font-bold text-slate-900 text-sm">
+                                <span>المبلغ المطلوب:</span>
+                                <span id="posTotalDisplay" class="font-mono text-lg text-slate-900">${total.toFixed(1)} ج.م</span>
+                            </div>
+                        </div>
+
+                        <!-- طرق الدفع والآجل (FR-1.4) -->
+                        <div class="pt-2 border-t border-slate-200 space-y-2">
+                            <label class="block text-[11px] font-semibold text-slate-700">طريقة التحصيل والدفع:</label>
+                            <div class="grid grid-cols-2 gap-1.5 text-xs">
+                                <label class="p-2 border rounded-lg cursor-pointer flex items-center gap-2 transition ${this.selectedPaymentMethod === 'كاش' ? 'bg-slate-900 text-white border-slate-900 font-bold' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'}">
+                                    <input type="radio" name="paymentMethod" value="كاش" ${this.selectedPaymentMethod === 'كاش' ? 'checked' : ''} onchange="window.App.POS.setPaymentMethod('كاش')" class="hidden">
+                                    <i class="fa-solid fa-money-bill-wave text-xs"></i>
+                                    <span>كاش (نقدي)</span>
+                                </label>
+
+                                <label class="p-2 border rounded-lg cursor-pointer flex items-center gap-2 transition ${this.selectedPaymentMethod === 'فودافون كاش' ? 'bg-slate-900 text-white border-slate-900 font-bold' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'}">
+                                    <input type="radio" name="paymentMethod" value="فودافون كاش" ${this.selectedPaymentMethod === 'فودافون كاش' ? 'checked' : ''} onchange="window.App.POS.setPaymentMethod('فودافون كاش')" class="hidden">
+                                    <i class="fa-solid fa-mobile-retro text-xs"></i>
+                                    <span>فودافون كاش</span>
+                                </label>
+
+                                <label class="p-2 border rounded-lg cursor-pointer flex items-center gap-2 transition ${this.selectedPaymentMethod === 'إنستا باي' ? 'bg-slate-900 text-white border-slate-900 font-bold' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'}">
+                                    <input type="radio" name="paymentMethod" value="إنستا باي" ${this.selectedPaymentMethod === 'إنستا باي' ? 'checked' : ''} onchange="window.App.POS.setPaymentMethod('إنستا باي')" class="hidden">
+                                    <i class="fa-solid fa-building-columns text-xs"></i>
+                                    <span>إنستا باي</span>
+                                </label>
+
+                                <label class="p-2 border rounded-lg cursor-pointer flex items-center gap-2 transition ${this.selectedPaymentMethod === 'آجل' ? 'bg-amber-800 text-white border-amber-800 font-bold' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'}">
+                                    <input type="radio" name="paymentMethod" value="آجل" ${this.selectedPaymentMethod === 'آجل' ? 'checked' : ''} onchange="window.App.POS.setPaymentMethod('آجل')" class="hidden">
+                                    <i class="fa-solid fa-user-clock text-xs"></i>
+                                    <span>آجل / جزئي</span>
+                                </label>
+                            </div>
+
+                            <!-- في حالة اختيار البيع الآجل أو الدفع الجزئي -->
+                            ${(this.selectedPaymentMethod === 'آجل' || this.selectedPaymentMethod === 'دفع جزئي') ? `
+                                <div class="p-3 bg-amber-50/70 border border-amber-200 rounded-lg text-xs space-y-2 mt-2 animate-fade-in">
+                                    <div class="flex items-center justify-between">
+                                        <label class="font-bold text-amber-900 text-[11px] flex items-center gap-1">
+                                            <i class="fa-solid fa-user-tag text-xs text-amber-700"></i>
+                                            <span>ربط بحساب العميل:</span>
+                                        </label>
+                                        <button type="button" onclick="window.App.POS.showQuickClientModal()" class="text-[11px] text-amber-800 hover:underline font-semibold flex items-center gap-1">
+                                            <i class="fa-solid fa-plus text-[10px]"></i> بيانات مفصلة
+                                        </button>
+                                    </div>
+
+                                    ${(() => {
+                                        const selectedClient = clients.find(c => c.id === this.selectedClientId);
+                                        if (selectedClient) {
+                                            return `
+                                                <div class="bg-white border border-amber-300 rounded-lg p-2.5 flex items-center justify-between shadow-xs">
+                                                    <div class="flex items-center gap-2">
+                                                        <div class="w-7 h-7 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center font-bold text-xs shrink-0">
+                                                            <i class="fa-solid fa-user"></i>
+                                                        </div>
+                                                        <div class="leading-tight">
+                                                            <div class="font-bold text-slate-900 text-xs">${selectedClient.name}</div>
+                                                            <div class="text-[10px] text-slate-500 font-mono">
+                                                                ${selectedClient.phone || 'بدون هاتف'} 
+                                                                ${selectedClient.totalDebt > 0 ? `• مديونية سابقة: <span class="text-amber-800 font-bold">${selectedClient.totalDebt} ج.م</span>` : '• لا توجد ديون سابقة'}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <button onclick="window.App.POS.clearSelectedClient()" class="text-slate-400 hover:text-red-700 text-xs p-1" title="تغيير العميل">
+                                                        <i class="fa-solid fa-rotate-left ml-1"></i> تغيير
+                                                    </button>
+                                                </div>
+                                            `;
+                                        } else {
+                                            return `
+                                                <div class="relative">
+                                                    <div class="relative">
+                                                        <span class="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 pointer-events-none">
+                                                            <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                                                        </span>
+                                                        <input type="text" id="clientSearchInput"
+                                                            placeholder="ابحث بالاسم أو التليفون، أو اكتب اسماً جديداً..."
+                                                            value="${this.clientSearchQuery}"
+                                                            onfocus="window.App.POS.onClientSearchInput(this.value)"
+                                                            oninput="window.App.POS.onClientSearchInput(this.value)"
+                                                            onkeydown="window.App.POS.onClientSearchKeyDown(event)"
+                                                            class="w-full pr-8 pl-8 py-2 bg-white border border-amber-300 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 transition">
+                                                        ${this.clientSearchQuery ? `
+                                                            <button onclick="window.App.POS.clientSearchQuery = ''; window.App.POS.renderClientSearchDropdown();" class="absolute inset-y-0 left-0 flex items-center pl-2.5 text-slate-400 hover:text-slate-600">
+                                                                <i class="fa-solid fa-xmark text-xs"></i>
+                                                            </button>
+                                                        ` : ''}
+                                                    </div>
+
+                                                    <!-- قائمة نتائج البحث والاقتراح التلقائي للإضافة -->
+                                                    <div id="clientSearchResultsList" class="hidden absolute top-full right-0 left-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto z-50 divide-y divide-slate-100">
+                                                    </div>
+                                                </div>
+                                                <span class="text-[10px] text-slate-500 block leading-tight">
+                                                    <i class="fa-solid fa-lightbulb text-amber-500 text-xs ml-1"></i>
+                                                    اكتب اسم أي عميل؛ إن كان مسجلاً سيظهر لك، وإن كان اسماً جديداً اضغط Enter أو انقر لإضافته تلقائياً للسيستم.
+                                                </span>
+                                            `;
+                                        }
+                                    })()}
+
+                                    <!-- المبلغ المدفوع الآن -->
+                                    <div class="flex items-center justify-between pt-1">
+                                        <span class="text-[11px] text-amber-900">المدفوع الآن نقداً:</span>
+                                        <div class="flex items-center gap-1">
+                                            <input type="number" id="posPaidAmountInput" min="0" max="${total}" step="1" 
+                                                value="${this.paidAmountInput}" 
+                                                oninput="window.App.POS.onPaidAmountInput(this.value)"
+                                                class="w-20 px-2 py-1 bg-white border border-amber-300 rounded text-center text-xs font-mono font-bold">
+                                            <span class="text-[10px] text-amber-900">ج.م</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="flex items-center justify-between pt-1 border-t border-amber-200/80 font-bold text-amber-950">
+                                        <span>المتبقي (مديونية آجل):</span>
+                                        <span id="posRemainingDebtDisplay" class="font-mono text-sm">${Math.max(0, total - (parseFloat(this.paidAmountInput) || 0)).toFixed(1)} ج.م</span>
+                                    </div>
+                                </div>
+                            ` : ''}
+                        </div>
+
+                        <!-- زر إتمام البيع -->
+                        <button onclick="window.App.POS.completeCheckout()" ${this.cart.length === 0 ? 'disabled' : ''}
+                            class="w-full bg-[#1E40AF] hover:bg-[#1E3A8A] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 px-4 rounded-lg text-sm transition flex items-center justify-center gap-2 shadow-xs">
+                            <i class="fa-solid fa-check"></i>
+                            <span id="posCheckoutBtnText">إتمام عملية البيع (${total.toFixed(1)} ج.م)</span>
+                        </button>
+                    </div>
+
+                </div>
+
+                <!-- نافذة منبثقة سريعة لإضافة عميل جديد للبيع الآجل -->
+                <div id="posQuickClientModal" class="fixed inset-0 bg-slate-900/40 hidden items-center justify-center p-4 z-50">
+                    <div class="bg-white rounded-xl max-w-sm w-full p-5 border border-slate-200 shadow-xl">
+                        <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
+                            <h4 class="text-xs font-bold text-slate-900">إضافة عميل سريع (للبيع الآجل)</h4>
+                            <button onclick="window.App.POS.closeQuickClientModal()" class="text-slate-400 hover:text-slate-600">
+                                <i class="fa-solid fa-xmark text-sm"></i>
+                            </button>
+                        </div>
+                        <form onsubmit="window.App.POS.saveQuickClient(event)" class="space-y-3">
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">اسم العميل *</label>
+                                <input type="text" id="quickClientName" placeholder="مثال: أحمد عبد الله" required
+                                    class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded text-xs focus:outline-none focus:border-slate-800">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">رقم التليفون</label>
+                                <input type="tel" id="quickClientPhone" placeholder="01012345678"
+                                    class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono focus:outline-none focus:border-slate-800">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">الرقم القومي (اختياري)</label>
+                                <input type="text" id="quickClientNationalId" placeholder="14 رقم" maxlength="14"
+                                    class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono focus:outline-none focus:border-slate-800">
+                            </div>
+                            <div class="flex items-center gap-2 pt-2">
+                                <button type="submit" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold py-2 rounded text-xs">
+                                    حفظ واختيار العميل
+                                </button>
+                                <button type="button" onclick="window.App.POS.closeQuickClientModal()" class="px-3 py-2 border border-slate-300 rounded text-xs text-slate-600">
+                                    إلغاء
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- صندوق ملاحظات حالات الاستخدام (UC-02) كمرجع للاختبار بناءً على طلب المستخدم -->
+                <div class="mt-8 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
+                    <div class="font-bold text-slate-900 mb-1 flex items-center gap-2">
+                        <i class="fa-solid fa-clipboard-check text-slate-600"></i>
+                        <span>مرجع اختبار حالة الاستخدام (UC-02: البيع السريع والتصوير عبر POS):</span>
+                    </div>
+                    <ul class="list-disc list-inside space-y-1 text-slate-600 text-[11px] mr-2">
+                        <li><strong>البحث الذكي (FR-1.1):</strong> يمكنك تجربة البحث بالباركود المباشر (مثل <code class="font-mono bg-white px-1 border rounded">6221001</code> لقلم بريما)، أو الكود المختصر (<code class="font-mono bg-white px-1 border rounded">101</code> أو <code class="font-mono bg-white px-1 border rounded">201</code>)، أو الاسم العربي، مع دعم الإضافة المباشرة بضغط Enter.</li>
+                        <li><strong>مرونة تسعير التصوير (FR-1.2):</strong> عند إضافة تصوير أو طباعة، جرب تعديل خانة "الإجمالي" مباشرة داخل السلة، أو اكتب خصماً فورياً؛ النظام يسمح بمرونة كاملة للموظف.</li>
+                        <li><strong>خصم المخزون التلقائي (FR-1.3):</strong> عند بيع الأدوات المكتبية (مثل الأقلام وحافظات الملفات) يتم خصم الرصيد فورياً من المخزن، بينما خدمات التصوير والطباعة الورقية تسجل كمبيعات دون خصم مخزني وتظهر كمصروفات في الوردية.</li>
+                        <li><strong>البيع الآجل والمديونيات (FR-1.4):</strong> اختر طريقة الدفع "آجل / جزئي"، ثم اختر عميلاً (أو أضف عميلاً سريعاً) وحدد المدفوع نقداً ليتم قيد المتبقي تلقائياً كمديونية على ملف العميل.</li>
+                    </ul>
+                </div>
+            `;
+
+            this.renderProductsList();
+        },
+
+        // رسم كروت المنتجات بناءً على التصنيف والبحث
+        renderProductsList: function () {
+            const container = document.getElementById('posProductsContainer');
+            if (!container) return;
+
+            const products = window.App.Store.get('products') || [];
+            const q = this.searchQuery;
+            const cat = this.currentCategory;
+
+            const filtered = products.filter(p => {
+                // فلتر التصنيف
+                if (cat === 'print' && !p.isService) return false;
+                if (cat === 'stationery' && p.isService) return false;
+
+                // فلتر البحث
+                if (q) {
+                    const matchName = p.name.toLowerCase().includes(q);
+                    const matchCode = p.code && p.code.toLowerCase().includes(q);
+                    const matchBarcode = p.barcode && p.barcode.includes(q);
+                    return matchName || matchCode || matchBarcode;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="col-span-full py-8 text-center text-slate-400 text-xs">
+                        لا توجد أصناف مطابقة لكلمة البحث "${q}"
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filtered.map(p => {
+                const isOutOfStock = !p.isService && p.stock <= 0;
+                const isLowStock = !p.isService && p.stock <= (p.minStock || 15);
+
+                return `
+                    <div onclick="${isOutOfStock ? '' : `window.App.POS.addToCart('${p.id}')`}"
+                        class="p-3 bg-white border border-slate-200 rounded-lg hover:border-slate-400 transition cursor-pointer flex flex-col justify-between h-24 ${isOutOfStock ? 'opacity-50 cursor-not-allowed bg-slate-50' : ''}">
+                        <div>
+                            <div class="flex items-center justify-between gap-1 mb-1">
+                                <span class="font-mono text-[10px] bg-slate-100 text-slate-600 px-1 py-0.5 rounded border border-slate-200">
+                                    #${p.code || 'SVC'}
+                                </span>
+                                ${p.isService ? `
+                                    <span class="text-[10px] text-slate-500 font-medium">خدمة مرنة</span>
+                                ` : `
+                                    <span class="text-[10px] font-mono ${isOutOfStock ? 'text-red-600 font-bold' : isLowStock ? 'text-amber-700 font-bold' : 'text-slate-500'}">
+                                        المخزون: ${p.stock}
+                                    </span>
+                                `}
+                            </div>
+                            <h4 class="text-xs font-semibold text-slate-900 leading-tight line-clamp-2">${p.name}</h4>
+                        </div>
+                        <div class="flex items-center justify-between pt-1 border-t border-slate-100">
+                            <span class="text-xs font-bold font-mono text-slate-900">${p.sellPrice} ج.م</span>
+                            <span class="text-[10px] text-slate-400 hover:text-slate-900">
+                                <i class="fa-solid fa-plus"></i> إضافة
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        },
+
+        setCategory: function (cat) {
+            this.currentCategory = cat;
+            this.render();
+        },
+
+        setPaymentMethod: function (method) {
+            this.selectedPaymentMethod = method;
+            this.render();
+        }
+    };
+
+    window.App.POS = POS;
+})();

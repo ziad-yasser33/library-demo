@@ -6,6 +6,8 @@
 
 (function () {
     window.App = window.App || {};
+    const esc = value => window.App.Security.escapeHtml(value);
+    const safeId = value => window.App.Security.safeIdentifier(value);
 
     const Admin = {
         activeTab: 'overview', // 'overview', 'competitions', 'inventory', 'debt', 'audit', 'settings'
@@ -25,8 +27,10 @@
         },
 
         setTab: function (tab) {
-            this.activeTab = tab;
-            this.render();
+            const validTabs = ['overview', 'competitions', 'inventory', 'debt', 'audit', 'settings'];
+            if (validTabs.indexOf(tab) === -1) return;
+
+            window.App.router.navigate(`#/admin/dashboard/${tab}`);
         },
 
         // ==================== منشئ المسابقات (FR-2.1, UC-10) ====================
@@ -96,19 +100,19 @@
                             </button>
                         ` : ''}
                     </div>
-                    <div class="grid grid-cols-3 gap-2">
-                        <div class="col-span-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div class="sm:col-span-2">
                             <label class="block text-[10px] text-slate-500 mb-0.5">اسم المرحلة *</label>
-                            <input type="text" value="${st.name}" required class="stage-name-input w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs">
+                            <input type="text" value="${esc(st.name)}" required class="stage-name-input w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs">
                         </div>
                         <div>
                             <label class="block text-[10px] text-slate-500 mb-0.5">التكلفة (ج.م) *</label>
-                            <input type="number" value="${st.price}" min="0" required class="stage-price-input w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs font-mono font-bold">
+                            <input type="number" value="${esc(st.price)}" min="0" required class="stage-price-input w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs font-mono font-bold">
                         </div>
                     </div>
                     <div>
                         <label class="block text-[10px] text-slate-500 mb-0.5">الأوراق المطلوبة (افصل بينها بفاصلة)</label>
-                        <input type="text" value="${st.papers}" placeholder="مثال: صورة البطاقة، شهادة الميلاد، فيش جنائي" class="stage-papers-input w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs">
+                        <input type="text" value="${esc(Array.isArray(st.papers) ? st.papers.join('، ') : st.papers || '')}" placeholder="مثال: صورة البطاقة، شهادة الميلاد، فيش جنائي" class="stage-papers-input w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs">
                     </div>
                 </div>
             `).join('');
@@ -128,8 +132,8 @@
                         <i class="fa-solid fa-trash-can"></i> حذف المرحلة
                     </button>
                 </div>
-                <div class="grid grid-cols-3 gap-2">
-                    <div class="col-span-2">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div class="sm:col-span-2">
                         <label class="block text-[10px] text-slate-500 mb-0.5">اسم المرحلة *</label>
                         <input type="text" placeholder="اسم المرحلة..." required class="stage-name-input w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs">
                     </div>
@@ -383,22 +387,22 @@
 
                         <!-- التبويبات -->
                         <div class="flex items-center gap-1 overflow-x-auto text-xs font-semibold">
-                            <button onclick="window.App.Admin.setTab('overview')" class="px-3 py-1.5 rounded transition ${tab === 'overview' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            <button onclick="window.App.Admin.setTab('overview')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded transition ${tab === 'overview' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 <i class="fa-solid fa-chart-line ml-1"></i> الأرباح والتقارير
                             </button>
-                            <button onclick="window.App.Admin.setTab('competitions')" class="px-3 py-1.5 rounded transition ${tab === 'competitions' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            <button onclick="window.App.Admin.setTab('competitions')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded transition ${tab === 'competitions' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 <i class="fa-solid fa-layer-group ml-1"></i> منشئ المسابقات (${comps.length})
                             </button>
-                            <button onclick="window.App.Admin.setTab('inventory')" class="px-3 py-1.5 rounded transition ${tab === 'inventory' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            <button onclick="window.App.Admin.setTab('inventory')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded transition ${tab === 'inventory' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 <i class="fa-solid fa-boxes-stacked ml-1"></i> المخزن والأسعار
                             </button>
-                            <button onclick="window.App.Admin.setTab('debt')" class="px-3 py-1.5 rounded transition ${tab === 'debt' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            <button onclick="window.App.Admin.setTab('debt')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded transition ${tab === 'debt' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 <i class="fa-solid fa-users ml-1"></i> قائمة الآجل (${debtors.length})
                             </button>
-                            <button onclick="window.App.Admin.setTab('audit')" class="px-3 py-1.5 rounded transition ${tab === 'audit' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            <button onclick="window.App.Admin.setTab('audit')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded transition ${tab === 'audit' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 <i class="fa-solid fa-shield-halved ml-1"></i> سجل الرقابة
                             </button>
-                            <button onclick="window.App.Admin.setTab('settings')" class="px-3 py-1.5 rounded transition ${tab === 'settings' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            <button onclick="window.App.Admin.setTab('settings')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded transition ${tab === 'settings' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 <i class="fa-solid fa-gear ml-1"></i> الإعدادات
                             </button>
                         </div>
@@ -413,7 +417,7 @@
                     ${tab === 'settings' ? this.renderSettingsTab(settings) : ''}
 
                     <!-- نافذة منشئ المسابقات المنبثقة (Modal) -->
-                    <div id="compBuilderModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50 overflow-y-auto">
+                    <div id="compBuilderModal" class="fixed inset-0 bg-slate-900/50 hidden items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
                         <div class="bg-white rounded-xl max-w-2xl w-full p-5 sm:p-6 border border-slate-200 shadow-xl my-6 max-h-[90vh] overflow-y-auto">
                             <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
                                 <h3 id="compModalTitle" class="text-sm font-bold text-slate-900">منشئ المسابقات</h3>
@@ -422,7 +426,7 @@
                                 </button>
                             </div>
                             <form onsubmit="window.App.Admin.handleSaveCompetition(event)" class="space-y-4 text-xs">
-                                <div class="grid grid-cols-2 gap-3">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1">اسم المسابقة / المعهد *</label>
                                         <input type="text" id="compNameInput" placeholder="مثال: كلية الشرطة (ضباط متخصصين)" required class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs">
@@ -456,8 +460,8 @@
                     </div>
 
                     <!-- نافذة إضافة/تعديل صنف بالمخزن (Modal) -->
-                    <div id="productModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
-                        <div class="bg-white rounded-xl max-w-lg w-full p-5 border border-slate-200 shadow-xl max-h-[90vh] overflow-y-auto">
+                    <div id="productModal" class="fixed inset-0 bg-slate-900/50 hidden items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+                        <div class="bg-white rounded-xl max-w-lg w-full p-4 sm:p-5 border border-slate-200 shadow-xl max-h-[90vh] overflow-y-auto">
                             <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
                                 <h3 id="prodModalTitle" class="text-sm font-bold text-slate-900">بيانات الصنف بالمخزن</h3>
                                 <button onclick="window.App.Admin.closeProductModal()" class="text-slate-400 hover:text-slate-700 p-1">
@@ -469,7 +473,7 @@
                                     <label class="block font-semibold text-slate-700 mb-1">اسم الصنف أو الخدمة *</label>
                                     <input type="text" id="prodNameInput" placeholder="مثال: قلم جاف بريما أزرق" required class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs">
                                 </div>
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1">الكود المختصر</label>
                                         <input type="text" id="prodCodeInput" placeholder="مثال: 205" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono">
@@ -481,7 +485,7 @@
                                 </div>
 
                                 <!-- أسعار الشراء والبيع (Admin Only) -->
-                                <div class="grid grid-cols-2 gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
                                     <div>
                                         <label class="block font-bold text-slate-900 mb-1">سعر الشراء (التكلفة) *</label>
                                         <input type="number" id="prodBuyPriceInput" step="0.5" min="0" required class="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs font-mono font-bold">
@@ -493,7 +497,7 @@
                                     </div>
                                 </div>
 
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1">الكمية بالمخزن</label>
                                         <input type="number" id="prodStockInput" min="0" value="50" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono">
@@ -559,25 +563,25 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                         <div class="bg-white border border-slate-200 rounded-xl p-4">
                             <span class="text-xs text-slate-500 block">أرباح الأدوات المكتبية (بيع - شراء)</span>
-                            <span class="text-xl font-bold font-mono text-slate-900 mt-1 block">${an.stationeryProfit.toFixed(1)} ج.م</span>
+                            <span class="text-xl font-bold font-mono text-slate-900 mt-1 block">${esc(an.stationeryProfit.toFixed(1))} ج.م</span>
                             <span class="text-[10px] text-slate-400 mt-0.5 block">هامش ربح صافي</span>
                         </div>
 
                         <div class="bg-white border border-slate-200 rounded-xl p-4">
                             <span class="text-xs text-slate-500 block">صافي أتعاب التقديمات (بعد فوري)</span>
-                            <span class="text-xl font-bold font-mono text-blue-900 mt-1 block">${an.netAppsProfit.toFixed(1)} ج.م</span>
-                            <span class="text-[10px] text-slate-400 mt-0.5 block">المحصل: ${an.totalAppsCollected} ج.م | فوري: -${an.totalFawryRemitted} ج.م</span>
+                            <span class="text-xl font-bold font-mono text-blue-900 mt-1 block">${esc(an.netAppsProfit.toFixed(1))} ج.م</span>
+                            <span class="text-[10px] text-slate-400 mt-0.5 block">المحصل: ${esc(an.totalAppsCollected)} ج.م | فوري: -${esc(an.totalFawryRemitted)} ج.م</span>
                         </div>
 
                         <div class="bg-white border border-slate-200 rounded-xl p-4">
                             <span class="text-xs text-slate-500 block">إيرادات التصوير والـ CV</span>
-                            <span class="text-xl font-bold font-mono text-slate-900 mt-1 block">${(an.printServicesRevenue + an.totalCvRevenue).toFixed(1)} ج.م</span>
-                            <span class="text-[10px] text-slate-400 mt-0.5 block">تصوير: ${an.printServicesRevenue} ج.م | CV: ${an.totalCvRevenue} ج.م</span>
+                            <span class="text-xl font-bold font-mono text-slate-900 mt-1 block">${esc((an.printServicesRevenue + an.totalCvRevenue).toFixed(1))} ج.م</span>
+                            <span class="text-[10px] text-slate-400 mt-0.5 block">تصوير: ${esc(an.printServicesRevenue)} ج.م | CV: ${esc(an.totalCvRevenue)} ج.م</span>
                         </div>
 
                         <div class="bg-white border border-slate-200 rounded-xl p-4">
                             <span class="text-xs text-red-700 block">إجمالي المصروفات المسحوبة (-)</span>
-                            <span class="text-xl font-bold font-mono text-red-800 mt-1 block">-${an.totalExpenses.toFixed(1)} ج.م</span>
+                            <span class="text-xl font-bold font-mono text-red-800 mt-1 block">-${esc(an.totalExpenses.toFixed(1))} ج.م</span>
                             <span class="text-[10px] text-slate-400 mt-0.5 block">ورق، أحبار، ونثريات</span>
                         </div>
                     </div>
@@ -588,7 +592,7 @@
                             <div>
                                 <span class="text-xs text-slate-400 block mb-1">صافي أرباح المكتبة الفعلي (Net Total Profit):</span>
                                 <div class="text-3xl font-bold font-mono text-white mb-2">
-                                    ${an.netTotalProfit.toFixed(1)} ج.م
+                                    ${esc(an.netTotalProfit.toFixed(1))} ج.م
                                 </div>
                                 <p class="text-xs text-slate-300 leading-relaxed max-w-xl">
                                     محسوبة بعد خصم سعر شراء الأدوات المكتبية، خصم رسوم فوري المسددة للجهات الحكومية، وتصفية كافة المصروفات اليومية المسحوبة من الدرج.
@@ -604,7 +608,7 @@
                             <div>
                                 <span class="text-xs text-slate-500 block mb-1">إجمالي ديون السوق (الآجل):</span>
                                 <div class="text-2xl font-bold font-mono text-amber-800 mb-2">
-                                    ${an.totalMarketDebt.toFixed(1)} ج.م
+                                    ${esc(an.totalMarketDebt.toFixed(1))} ج.م
                                 </div>
                                 <p class="text-xs text-slate-500 leading-relaxed">
                                     مبالغ متبقية على العملاء من عمليات البيع بالآجل أو مراحل التقديمات غير المسددة بالكامل.
@@ -624,7 +628,7 @@
         renderCompetitionsTab: function (comps) {
             return `
                 <div class="space-y-4 animate-fade-in">
-                    <div class="flex items-center justify-between">
+                    <div class="flex flex-wrap gap-2 items-center justify-between">
                         <div>
                             <h4 class="text-xs font-bold text-slate-900">المسابقات المنشورة في النظام</h4>
                             <span class="text-[11px] text-slate-500">إضافة أو تعديل أي مسابقة يسمع فورياً في شاشة الموظفين وبوابة العميل.</span>
@@ -641,10 +645,10 @@
                                 <div>
                                     <div class="flex items-start justify-between gap-2 pb-2 mb-2 border-b border-slate-100">
                                         <div>
-                                            <span class="text-[10px] text-slate-400 block">${comp.category}</span>
-                                            <h4 class="font-bold text-slate-900 text-sm mt-0.5">${comp.title}</h4>
+                                            <span class="text-[10px] text-slate-400 block">${esc(comp.category)}</span>
+                                            <h4 class="font-bold text-slate-900 text-sm mt-0.5">${esc(comp.title)}</h4>
                                         </div>
-                                        <button onclick="window.App.Admin.toggleCompActive('${comp.id}', ${comp.active})"
+                                        <button onclick="window.App.Admin.toggleCompActive('${safeId(comp.id)}', ${!!comp.active})"
                                             class="px-2 py-0.5 rounded text-[10px] font-bold border transition ${comp.active ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}">
                                             ${comp.active ? 'نشطة ومفتوحة' : 'مغلقة مؤقتاً'}
                                         </button>
@@ -655,18 +659,18 @@
                                         <span class="text-[10px] text-slate-400 block font-semibold">مراحل المسابقة (${(comp.stages || []).length}):</span>
                                         ${(comp.stages || []).map((s, idx) => `
                                             <div class="p-1.5 bg-slate-50 rounded border border-slate-200/80 flex items-center justify-between text-[11px]">
-                                                <span class="truncate max-w-[170px]"><span class="font-mono text-slate-400">${idx + 1}.</span> ${s.name}</span>
-                                                <span class="font-mono font-bold text-slate-800">${s.price} ج.م</span>
+                                                <span class="truncate max-w-[170px]"><span class="font-mono text-slate-400">${idx + 1}.</span> ${esc(s.name)}</span>
+                                                <span class="font-mono font-bold text-slate-800">${esc(s.price)} ج.م</span>
                                             </div>
                                         `).join('')}
                                     </div>
                                 </div>
 
                                 <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                                    <button onclick="window.App.Admin.editComp('${comp.id}')" class="text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded text-[11px] font-semibold border border-slate-200 transition">
+                                    <button onclick="window.App.Admin.editComp('${safeId(comp.id)}')" class="text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded text-[11px] font-semibold border border-slate-200 transition">
                                         <i class="fa-solid fa-pen-to-square text-[10px] ml-1"></i> تعديل المراحل
                                     </button>
-                                    <button onclick="window.App.Admin.deleteComp('${comp.id}')" class="text-slate-400 hover:text-red-700 text-xs p-1" title="حذف">
+                                    <button onclick="window.App.Admin.deleteComp('${safeId(comp.id)}')" class="text-slate-400 hover:text-red-700 text-xs p-1" title="حذف">
                                         <i class="fa-solid fa-trash-can"></i>
                                     </button>
                                 </div>
@@ -681,7 +685,7 @@
         renderInventoryTab: function (products) {
             return `
                 <div class="space-y-4 animate-fade-in">
-                    <div class="flex items-center justify-between">
+                    <div class="flex flex-wrap gap-2 items-center justify-between">
                         <div>
                             <h4 class="text-xs font-bold text-slate-900">المخزون وأسعار الشراء والبيع (خاص بالأدمن فقط)</h4>
                             <span class="text-[11px] text-slate-500">حساب هوامش الربح الصافية وتنبيهات إعادة الطلب.</span>
@@ -694,7 +698,7 @@
 
                     <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
                         <div class="overflow-x-auto">
-                            <table class="w-full text-right text-xs">
+                            <table class="w-full min-w-[600px] text-right text-xs">
                                 <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                                     <tr>
                                         <th class="p-3">الكود</th>
@@ -715,18 +719,18 @@
 
                                         return `
                                             <tr class="hover:bg-slate-50/70 transition">
-                                                <td class="p-3 font-mono font-bold text-slate-700">#${p.code || '-'}</td>
+                                                <td class="p-3 font-mono font-bold text-slate-700">#${esc(p.code || '-')}</td>
                                                 <td class="p-3">
-                                                    <span class="font-bold text-slate-900 block">${p.name}</span>
-                                                    ${p.barcode ? `<span class="text-[10px] text-slate-400 font-mono">باركود: ${p.barcode}</span>` : ''}
+                                                    <span class="font-bold text-slate-900 block">${esc(p.name)}</span>
+                                                    ${p.barcode ? `<span class="text-[10px] text-slate-400 font-mono">باركود: ${esc(p.barcode)}</span>` : ''}
                                                 </td>
                                                 <td class="p-3">
                                                     <span class="px-2 py-0.5 rounded text-[10px] font-medium ${p.isService ? 'bg-slate-100 text-slate-600' : 'bg-slate-100 text-slate-800'}">
                                                         ${p.isService ? 'خدمة مرنة' : 'أدوات مكتبية'}
                                                     </span>
                                                 </td>
-                                                <td class="p-3 font-mono text-slate-600 font-bold">${p.buyPrice} ج.م</td>
-                                                <td class="p-3 font-mono text-slate-900 font-bold">${p.sellPrice} ج.م</td>
+                                                <td class="p-3 font-mono text-slate-600 font-bold">${esc(p.buyPrice)} ج.م</td>
+                                                <td class="p-3 font-mono text-slate-900 font-bold">${esc(p.sellPrice)} ج.م</td>
                                                 <td class="p-3 font-mono font-bold ${margin > 0 ? 'text-emerald-800' : 'text-slate-500'}">
                                                     +${margin.toFixed(1)} ج.م
                                                 </td>
@@ -735,16 +739,16 @@
                                                         <span class="text-slate-400">-</span>
                                                     ` : `
                                                         <span class="font-bold ${isOut ? 'text-red-700' : isLow ? 'text-amber-800' : 'text-slate-800'}">
-                                                            ${p.stock} قطعة
+                                                            ${esc(p.stock)} قطعة
                                                         </span>
                                                         ${isLow ? '<span class="text-[10px] text-amber-700 block font-normal"><i class="fa-solid fa-triangle-exclamation text-amber-600 text-[10px] ml-1"></i> قارب على النفاد</span>' : ''}
                                                     `}
                                                 </td>
                                                 <td class="p-3 text-left">
-                                                    <button onclick="window.App.Admin.editProduct('${p.id}')" class="text-slate-600 hover:text-slate-900 p-1 ml-1" title="تعديل">
+                                                    <button onclick="window.App.Admin.editProduct('${safeId(p.id)}')" class="text-slate-600 hover:text-slate-900 p-1 ml-1" title="تعديل">
                                                         <i class="fa-solid fa-pen-to-square"></i>
                                                     </button>
-                                                    <button onclick="window.App.Admin.deleteProduct('${p.id}')" class="text-slate-400 hover:text-red-700 p-1" title="حذف">
+                                                    <button onclick="window.App.Admin.deleteProduct('${safeId(p.id)}')" class="text-slate-400 hover:text-red-700 p-1" title="حذف">
                                                         <i class="fa-solid fa-trash-can"></i>
                                                     </button>
                                                 </td>
@@ -781,35 +785,35 @@
                                 <div class="bg-white border border-slate-200 rounded-xl p-4 text-xs space-y-3">
                                     <div class="flex items-start justify-between pb-2 border-b border-slate-100">
                                         <div>
-                                            <h4 class="font-bold text-slate-900 text-sm">${client.name}</h4>
-                                            <span class="text-[11px] text-slate-500 font-mono">${client.phone || 'بدون تليفون'}</span>
+                                            <h4 class="font-bold text-slate-900 text-sm">${esc(client.name)}</h4>
+                                            <span class="text-[11px] text-slate-500 font-mono">${esc(client.phone || 'بدون تليفون')}</span>
                                         </div>
                                         <span class="bg-amber-50 text-amber-900 font-bold font-mono text-xs px-2 py-0.5 rounded border border-amber-200">
-                                            عليه: ${client.totalDebt} ج.م
+                                            عليه: ${esc(client.totalDebt)} ج.م
                                         </span>
                                     </div>
 
                                     <div class="space-y-1 text-slate-600 text-[11px]">
                                         <div class="flex items-center justify-between">
                                             <span class="text-slate-400">الرقم القومي:</span>
-                                            <span class="font-mono">${client.nationalId || 'غير مسجل'}</span>
+                                            <span class="font-mono">${esc(client.nationalId || 'غير مسجل')}</span>
                                         </div>
                                         ${client.hasTrustCard ? `
                                             <div class="p-1.5 bg-amber-50 rounded text-amber-900 text-[10px]">
-                                                <i class="fa-solid fa-triangle-exclamation text-amber-600 text-xs ml-1"></i> يوجد بطاقة/ورق أمانة بالمكتبة: ${client.trustCardNote || 'البطاقة الأصلية'}
+                                                <i class="fa-solid fa-triangle-exclamation text-amber-600 text-xs ml-1"></i> يوجد بطاقة/ورق أمانة بالمكتبة: ${esc(client.trustCardNote || 'البطاقة الأصلية')}
                                             </div>
                                         ` : ''}
                                     </div>
 
                                     <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                                         ${client.phone ? `
-                                            <a href="https://wa.me/2${(client.phone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`مرحباً أستاذ ${client.name}، نود تذكيركم بوجود متبقي حساب بمكتبة المتفوقين وقدره ${client.totalDebt} ج.م. شكراً لتعاونكم.`)}"
+                                            <a href="${esc(window.App.Security.safeUrl(`https://wa.me/2${(client.phone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`مرحباً أستاذ ${client.name}، نود تذكيركم بوجود متبقي حساب بمكتبة المتفوقين وقدره ${client.totalDebt} ج.م. شكراً لتعاونكم.`)}`, '#'))}"
                                                 target="_blank" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-1.5 px-3 rounded text-[11px] transition flex items-center gap-1">
                                                 <i class="fa-brands fa-whatsapp text-xs"></i>
                                                 <span>تذكير بالواتساب</span>
                                             </a>
                                         ` : ''}
-                                        <button onclick="window.App.Admin.settleClientFullDebt('${client.id}')" class="text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded text-[11px] font-semibold transition border border-slate-200 mr-auto">
+                                        <button onclick="window.App.Admin.settleClientFullDebt('${safeId(client.id)}')" class="text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded text-[11px] font-semibold transition border border-slate-200 mr-auto">
                                             سداد كامل الدين
                                         </button>
                                     </div>
@@ -834,7 +838,12 @@
                 // تصفير متبقي الديون في كل طلبات التقديم الخاصة بهذا العميل لعدم تكرار التحصيل
                 const apps = window.App.Store.get('applications') || [];
                 apps.forEach(app => {
-                    if (app.clientId === clientId || app.phone === client.phone || app.nationalId === client.nationalId) {
+                    if (
+                        (app.clientId && app.clientId === clientId) ||
+                        (client.email && app.email && app.email.toLowerCase().trim() === client.email.toLowerCase().trim()) ||
+                        (client.phone && app.phone === client.phone) ||
+                        (client.nationalId && app.nationalId === client.nationalId)
+                    ) {
                         if (app.remainingDebt > 0) {
                             app.paidAmount = (app.paidAmount || 0) + app.remainingDebt;
                             app.totalPaidHistory = (app.totalPaidHistory || 0) + app.remainingDebt;
@@ -868,7 +877,7 @@
 
                     <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
                         <div class="overflow-x-auto max-h-[500px]">
-                            <table class="w-full text-right text-xs">
+                            <table class="w-full min-w-[600px] text-right text-xs">
                                 <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold sticky top-0 z-10">
                                     <tr>
                                         <th class="p-3">الوقت والتاريخ</th>
@@ -880,14 +889,14 @@
                                 <tbody class="divide-y divide-slate-100">
                                     ${logs.map(log => `
                                         <tr class="hover:bg-slate-50/70 transition">
-                                            <td class="p-3 font-mono text-[11px] text-slate-500">${log.timestamp}</td>
-                                            <td class="p-3 font-bold text-slate-800">${log.user}</td>
+                                            <td class="p-3 font-mono text-[11px] text-slate-500">${esc(log.timestamp)}</td>
+                                            <td class="p-3 font-bold text-slate-800">${esc(log.user)}</td>
                                             <td class="p-3">
                                                 <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                                                    ${log.action}
+                                                    ${esc(log.action)}
                                                 </span>
                                             </td>
-                                            <td class="p-3 text-slate-700 leading-relaxed">${log.details}</td>
+                                            <td class="p-3 text-slate-700 leading-relaxed">${esc(log.details)}</td>
                                         </tr>
                                     `).join('')}
                                 </tbody>
@@ -908,35 +917,35 @@
                     </div>
 
                     <form onsubmit="window.App.Admin.handleSaveSettings(event)" class="space-y-4 text-xs">
-                        <div class="grid grid-cols-2 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label class="block font-semibold text-slate-700 mb-1">سعر تصميم السيرة الذاتية (CV) الافتراضي (ج.م)</label>
-                                <input type="number" id="settingCvPrice" value="${settings.cvPrice || 80}" min="10" required class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-mono font-bold">
+                                <input type="number" id="settingCvPrice" value="${esc(settings.cvPrice || 80)}" min="10" required class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-mono font-bold">
                             </div>
                             <div>
                                 <label class="block font-semibold text-slate-700 mb-1">نسبة العربون المطلوبة للـ CV (%)</label>
-                                <input type="number" id="settingCvDeposit" value="${settings.cvDepositPercent || 50}" min="10" max="100" required class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-mono font-bold">
+                                <input type="number" id="settingCvDeposit" value="${esc(settings.cvDepositPercent || 50)}" min="10" max="100" required class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-mono font-bold">
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label class="block font-semibold text-slate-700 mb-1">رقم محفظة فودافون كاش للاستقبال</label>
-                                <input type="text" id="settingVodafoneCash" value="${settings.vodafoneCashNumber || '01012345678'}" required class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-mono">
+                                <input type="text" id="settingVodafoneCash" value="${esc(settings.vodafoneCashNumber || '01012345678')}" required class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-mono">
                             </div>
                             <div>
                                 <label class="block font-semibold text-slate-700 mb-1">عنوان إنستا باي (InstaPay)</label>
-                                <input type="text" id="settingInstaPay" value="${settings.instaPayAddress || 'library.services@instapay'}" required class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-mono">
+                                <input type="text" id="settingInstaPay" value="${esc(settings.instaPayAddress || 'library.services@instapay')}" required class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-mono">
                             </div>
                         </div>
 
                         <div>
                             <label class="block font-semibold text-slate-700 mb-1">مدة الاحتفاظ بمرفقات التقديمات المغلقة (بالأيام)</label>
-                            <input type="number" id="settingRetentionDays" value="${settings.retentionDays || 30}" min="1" max="365" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-mono">
+                            <input type="number" id="settingRetentionDays" value="${esc(settings.retentionDays || 30)}" min="1" max="365" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-mono">
                             <span class="text-[10px] text-slate-400 mt-0.5 block">يتم حذف صور البطاقات والشهادات للطلبات المكتملة لتوفير المساحة بعد هذه المدة.</span>
                         </div>
 
-                        <div class="pt-2 flex items-center justify-between border-t border-slate-100">
+                        <div class="pt-2 flex flex-wrap gap-2 items-center justify-between border-t border-slate-100">
                             <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white font-bold py-2 px-5 rounded text-xs transition">
                                 حفظ الإعدادات
                             </button>
@@ -946,6 +955,12 @@
                             </button>
                         </div>
                     </form>
+
+                    <div class="pt-3 border-t border-slate-100">
+                        <button type="button" onclick="window.App.resetDemoData()" class="text-[11px] text-slate-400 hover:text-slate-600 underline underline-offset-2 transition">
+                            إعادة ضبط البيانات التجريبية
+                        </button>
+                    </div>
                 </div>
             `;
         }

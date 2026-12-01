@@ -6,6 +6,8 @@
 
 (function () {
     window.App = window.App || {};
+    const esc = value => window.App.Security.escapeHtml(value);
+    const safeId = value => window.App.Security.safeIdentifier(value);
 
     const POS = {
         cart: [],
@@ -178,17 +180,7 @@
 
         // معالجة البحث الفوري الذكي (FR-1.1: باركود + كود مختصر + اسم)
         handleSearch: function (query) {
-            this.searchQuery = (query || '').trim().toLowerCase();
-            const products = window.App.Store.get('products') || [];
-
-            // إذا كان المدخل مطابقاً بالضبط لكود مختصر أو باركود وتم ضغط Enter
-            if (this.searchQuery.length >= 2) {
-                const exactMatch = products.find(p => 
-                    (p.code && p.code.toLowerCase() === this.searchQuery) ||
-                    (p.barcode && p.barcode === this.searchQuery)
-                );
-                // إذا تم التطابق التام، يمكن إضافته
-            }
+            this.searchQuery = query || '';
             this.renderProductsList();
         },
 
@@ -196,15 +188,21 @@
         handleSearchEnter: function (e) {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                const q = this.searchQuery.trim();
+                const q = window.App.Search.normalize(this.searchQuery);
                 if (!q) return;
 
                 const products = window.App.Store.get('products') || [];
-                const match = products.find(p => 
-                    (p.code && p.code.toLowerCase() === q) ||
-                    (p.barcode && p.barcode === q) ||
-                    p.name.toLowerCase().includes(q)
+                const normalizedCode = value => window.App.Search.normalize(value);
+                const categoryProducts = products.filter(p =>
+                    (this.currentCategory !== 'print' || p.isService) &&
+                    (this.currentCategory !== 'stationery' || !p.isService)
                 );
+                const exactMatch = categoryProducts.find(p =>
+                    (p.code && normalizedCode(p.code) === q) ||
+                    (p.barcode && normalizedCode(p.barcode) === q)
+                );
+                const matches = window.App.Search.filterAndSort(categoryProducts, q, p => [p.code, p.barcode, p.name, p.category]);
+                const match = exactMatch || matches[0];
 
                 if (match) {
                     this.searchQuery = '';
@@ -227,19 +225,17 @@
         onClientSearchKeyDown: function (e) {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                const q = (this.clientSearchQuery || '').trim();
+                const q = window.App.Search.normalize(this.clientSearchQuery);
                 if (!q) return;
 
                 const clients = window.App.Store.get('clients') || [];
-                const match = clients.find(c => 
-                    c.name.toLowerCase() === q.toLowerCase() || 
-                    (c.phone && c.phone === q)
-                );
+                const normalizedFields = c => [c.name, c.phone, c.email, c.nationalId];
+                const match = window.App.Search.filterAndSort(clients, q, normalizedFields)[0];
 
                 if (match) {
                     this.selectClient(match.id);
                 } else {
-                    this.quickCreateClientInline(q);
+                    this.quickCreateClientInline();
                 }
             }
         },
@@ -257,8 +253,8 @@
         },
 
         // إضافة تلقائية وسريعة لعميل جديد بمجرد كتابة اسمه
-        quickCreateClientInline: function (name) {
-            const trimmed = (name || '').trim();
+        quickCreateClientInline: function () {
+            const trimmed = (this.clientSearchQuery || '').trim();
             if (!trimmed) return;
 
             let clientName = trimmed;
@@ -280,24 +276,21 @@
             if (!container) return;
 
             const clients = window.App.Store.get('clients') || [];
-            const q = (this.clientSearchQuery || '').trim().toLowerCase();
-
-            const matches = clients.filter(c => {
-                if (!q) return true;
-                return c.name.toLowerCase().includes(q) || (c.phone && c.phone.includes(q));
-            });
+            const q = window.App.Search.normalize(this.clientSearchQuery);
+            const matches = window.App.Search.filterAndSort(clients, q, c => [c.name, c.phone, c.email, c.nationalId]);
 
             let html = '';
 
             if (q) {
-                const exactMatch = clients.find(c => c.name.toLowerCase() === q);
+                const exactMatch = clients.find(c => [c.name, c.phone, c.email, c.nationalId]
+                    .some(value => value && window.App.Search.normalize(value).replace(/\s/g, '') === q.replace(/\s/g, '')));
                 if (!exactMatch) {
                     html += `
-                        <div onclick="window.App.POS.quickCreateClientInline('${this.clientSearchQuery.replace(/'/g, "\\'")}')"
+                        <div onclick="window.App.POS.quickCreateClientInline()"
                             class="p-2.5 bg-emerald-50 hover:bg-emerald-100 border-b border-emerald-200 text-emerald-900 cursor-pointer flex items-center justify-between transition group font-medium text-xs">
                             <div class="flex items-center gap-1.5">
                                 <i class="fa-solid fa-user-plus text-emerald-700 text-xs"></i>
-                                <span>إضافة <strong>"${this.clientSearchQuery}"</strong> كعميل جديد تلقائياً</span>
+                                <span>إضافة <strong>"${esc(this.clientSearchQuery)}"</strong> كعميل جديد تلقائياً</span>
                             </div>
                             <span class="text-[10px] bg-emerald-200 text-emerald-900 px-1.5 py-0.5 rounded font-bold">إضافة وحفظ</span>
                         </div>
@@ -307,14 +300,14 @@
 
             if (matches.length > 0) {
                 html += matches.map(c => `
-                    <div onclick="window.App.POS.selectClient('${c.id}')"
+                    <div onclick="window.App.POS.selectClient('${safeId(c.id)}')"
                         class="p-2 hover:bg-slate-100 cursor-pointer border-b border-slate-100 flex items-center justify-between text-xs transition">
                         <div>
-                            <div class="font-bold text-slate-800">${c.name}</div>
-                            <div class="text-[10px] text-slate-500 font-mono">${c.phone || 'بدون هاتف'}</div>
+                            <div class="font-bold text-slate-800">${esc(c.name)}</div>
+                            <div class="text-[10px] text-slate-500 font-mono">${esc(c.phone || 'بدون هاتف')}</div>
                         </div>
                         <div class="text-left font-mono text-[11px] ${c.totalDebt > 0 ? 'text-amber-800 font-bold' : 'text-slate-400'}">
-                            ${c.totalDebt > 0 ? `عليه: ${c.totalDebt} ج.م` : 'خالص'}
+                            ${c.totalDebt > 0 ? `عليه: ${esc(c.totalDebt)} ج.م` : 'خالص'}
                         </div>
                     </div>
                 `).join('');
@@ -484,7 +477,7 @@
                                 </span>
                                 <input type="text" id="posSearchInput" 
                                     placeholder="بحث فوري: امسح الباركود، الكود (101)، أو اسم الصنف... [Enter للإضافة]"
-                                    value="${this.searchQuery}"
+                                    value="${esc(this.searchQuery)}"
                                     oninput="window.App.POS.handleSearch(this.value)"
                                     onkeydown="window.App.POS.handleSearchEnter(event)"
                                     class="w-full pr-9 pl-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-slate-800 focus:ring-1 focus:ring-slate-800 transition">
@@ -519,12 +512,12 @@
                                     const quickIds = ['p1', 'p2', 'p3', 'p5'];
                                     const quickItems = quickIds.map(id => allProds.find(p => p.id === id)).filter(Boolean);
                                     return quickItems.map(item => `
-                                        <button onclick="window.App.POS.addToCart('${item.id}')" class="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-right transition flex flex-col justify-between h-16 group">
+                                                <button onclick="window.App.POS.addToCart('${safeId(item.id)}')" class="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-right transition flex flex-col justify-between h-16 group">
                                             <div class="flex items-center justify-between w-full">
-                                                <span class="text-[10px] font-mono bg-white px-1 py-0.5 rounded border border-slate-200 text-slate-500">${item.code || 'SVC'}</span>
-                                                <span class="text-sm font-bold text-slate-900 font-mono">${item.sellPrice} ج.م</span>
+                                                <span class="text-[10px] font-mono bg-white px-1 py-0.5 rounded border border-slate-200 text-slate-500">${esc(item.code || 'SVC')}</span>
+                                                <span class="text-sm font-bold text-slate-900 font-mono">${esc(item.sellPrice)} ج.م</span>
                                             </div>
-                                            <div class="text-[13px] font-semibold text-slate-800 truncate">${item.name}</div>
+                                            <div class="text-[13px] font-semibold text-slate-800 truncate">${esc(item.name)}</div>
                                         </button>
                                     `).join('');
                                 })()}
@@ -547,13 +540,13 @@
                         <div class="bg-white border border-slate-200 rounded-xl p-4">
                             <div class="flex items-center justify-between mb-3">
                                 <h4 class="text-xs font-bold text-slate-900">آخر فواتير الوردية الحالية (${currentShiftSales.length})</h4>
-                                <span class="text-[11px] text-slate-500 font-mono">إجمالي المبيعات: ${currentShift.cashSales || 0} ج.م كاش</span>
+                                <span class="text-[11px] text-slate-500 font-mono">إجمالي المبيعات: ${esc(currentShift.cashSales || 0)} ج.م كاش</span>
                             </div>
                             ${currentShiftSales.length === 0 ? `
                                 <div class="text-center py-6 text-slate-400 text-xs">لا توجد عمليات بيع مسجلة في هذه الوردية بعد.</div>
                             ` : `
                                 <div class="overflow-x-auto">
-                                    <table class="w-full text-right text-xs">
+                                    <table class="w-full min-w-[600px] text-right text-xs">
                                         <thead>
                                             <tr class="border-b border-slate-200 text-slate-500 font-medium">
                                                 <th class="pb-2">رقم الفاتورة</th>
@@ -566,22 +559,22 @@
                                         <tbody class="divide-y divide-slate-100">
                                             ${currentShiftSales.slice(0, 5).map(sale => `
                                                 <tr>
-                                                    <td class="py-2 font-mono font-bold text-slate-800">#${sale.id}</td>
-                                                    <td class="py-2 text-slate-500 text-[11px]">${sale.timestamp.split(' ')[1] || sale.timestamp}</td>
+                                                    <td class="py-2 font-mono font-bold text-slate-800">#${esc(sale.id)}</td>
+                                                    <td class="py-2 text-slate-500 text-[11px]">${esc((sale.timestamp || '').split(' ')[1] || sale.timestamp)}</td>
                                                     <td class="py-2">
                                                         <span class="inline-block px-2 py-0.5 rounded text-[10px] font-medium ${
                                                             sale.paymentMethod === 'كاش' ? 'bg-slate-100 text-slate-700' :
                                                             sale.paymentMethod === 'آجل' ? 'bg-amber-50 text-amber-800 border border-amber-200' :
                                                             'bg-blue-50 text-blue-800'
                                                         }">
-                                                            ${sale.paymentMethod}
-                                                            ${sale.clientName ? `(${sale.clientName})` : ''}
+                                                            ${esc(sale.paymentMethod)}
+                                                            ${sale.clientName ? `(${esc(sale.clientName)})` : ''}
                                                         </span>
                                                     </td>
                                                     <td class="py-2 text-slate-600 truncate max-w-[150px]">
-                                                        ${sale.items.map(i => `${i.name} (${i.qty})`).join('، ')}
+                                                        ${sale.items.map(i => `${esc(i.name)} (${esc(i.qty)})`).join('، ')}
                                                     </td>
-                                                    <td class="py-2 text-left font-bold font-mono text-slate-900">${sale.total} ج.م</td>
+                                                    <td class="py-2 text-left font-bold font-mono text-slate-900">${esc(sale.total)} ج.م</td>
                                                 </tr>
                                             `).join('')}
                                         </tbody>
@@ -593,7 +586,7 @@
                     </div>
 
                     <!-- العمود الأيسر: السلة الحالية + التسعير المرن + خيارات الدفع والآجل (4 أعمدة) -->
-                    <div class="lg:col-span-5 xl:col-span-4 bg-white border border-slate-200 rounded-xl p-4 sticky top-16 space-y-4">
+                    <div class="lg:col-span-5 xl:col-span-4 bg-white border border-slate-200 rounded-xl p-4 lg:sticky lg:top-20 space-y-4">
                         
                         <!-- هيدر السلة -->
                         <div class="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -621,10 +614,10 @@
                                 <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-2">
                                     <div class="flex items-start justify-between gap-2">
                                         <div class="flex-1">
-                                            <div class="font-bold text-slate-900 leading-snug">${item.name}</div>
-                                            <span class="text-[10px] text-slate-500 font-mono">${item.unitPrice} ج.م / للوحدة</span>
+                                            <div class="font-bold text-slate-900 leading-snug">${esc(item.name)}</div>
+                                            <span class="text-[10px] text-slate-500 font-mono">${esc(item.unitPrice)} ج.م / للوحدة</span>
                                         </div>
-                                        <button onclick="window.App.POS.removeFromCart('${item.id}')" class="text-slate-400 hover:text-red-600 p-1">
+                                        <button onclick="window.App.POS.removeFromCart('${safeId(item.id)}')" class="text-slate-400 hover:text-red-600 p-1">
                                             <i class="fa-solid fa-xmark text-xs"></i>
                                         </button>
                                     </div>
@@ -632,11 +625,11 @@
                                     <!-- أزرار التحكم بالكمية وتعديل السعر -->
                                     <div class="flex items-center justify-between pt-1 border-t border-slate-200/60">
                                         <div class="flex items-center gap-1.5">
-                                            <button onclick="window.App.POS.updateQty('${item.id}', -1)" class="w-7 h-7 rounded bg-white border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-100 text-xs font-bold transition">
+                                            <button onclick="window.App.POS.updateQty('${safeId(item.id)}', -1)" class="w-7 h-7 rounded bg-white border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-100 text-xs font-bold transition">
                                                 -
                                             </button>
-                                            <span class="w-8 text-center font-bold font-mono text-slate-900 text-sm">${item.qty}</span>
-                                            <button onclick="window.App.POS.updateQty('${item.id}', 1)" class="w-7 h-7 rounded bg-white border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-100 text-xs font-bold transition">
+                                            <span class="w-8 text-center font-bold font-mono text-slate-900 text-sm">${esc(item.qty)}</span>
+                                            <button onclick="window.App.POS.updateQty('${safeId(item.id)}', 1)" class="w-7 h-7 rounded bg-white border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-100 text-xs font-bold transition">
                                                 +
                                             </button>
                                         </div>
@@ -645,14 +638,14 @@
                                         ${item.isService ? `
                                             <div class="flex items-center gap-1">
                                                 <span class="text-[10px] text-slate-400">الإجمالي:</span>
-                                                <input type="number" step="0.5" min="0" value="${item.total}"
-                                                    onchange="window.App.POS.updateServiceTotal('${item.id}', this.value)"
+                                                <input type="number" step="0.5" min="0" value="${esc(item.total)}"
+                                                    onchange="window.App.POS.updateServiceTotal('${safeId(item.id)}', this.value)"
                                                     title="مرونة تسعير التصوير: يمكنك تعديل الإجمالي يدوياً للعميل دون قيود"
                                                     class="w-16 px-1.5 py-0.5 bg-white border border-slate-300 rounded text-center text-xs font-bold font-mono text-slate-900 focus:outline-none focus:border-slate-800">
                                                 <span class="text-[10px] text-slate-500">ج.م</span>
                                             </div>
                                         ` : `
-                                            <span class="font-bold font-mono text-slate-900 text-sm">${item.total} ج.م</span>
+                                            <span class="font-bold font-mono text-slate-900 text-sm">${esc(item.total)} ج.م</span>
                                         `}
                                     </div>
                                 </div>
@@ -672,7 +665,7 @@
                                     <span>خصم فوري:</span>
                                 </span>
                                 <div class="flex items-center gap-1">
-                                    <input type="number" min="0" step="1" value="${this.manualDiscount || ''}" placeholder="0"
+                                    <input type="number" min="0" step="1" value="${esc(this.manualDiscount || '')}" placeholder="0"
                                         oninput="window.App.POS.applyDiscount(this.value)"
                                         class="w-16 px-1.5 py-0.5 bg-slate-50 border border-slate-200 rounded text-center text-xs font-mono focus:bg-white focus:outline-none focus:border-slate-800">
                                     <span class="text-[10px] text-slate-400">ج.م</span>
@@ -688,7 +681,7 @@
                         <!-- طرق الدفع والآجل (FR-1.4) -->
                         <div class="pt-2 border-t border-slate-200 space-y-2">
                             <label class="block text-[11px] font-semibold text-slate-700">طريقة التحصيل والدفع:</label>
-                            <div class="grid grid-cols-2 gap-1.5 text-xs">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
                                 <label class="p-2 border rounded-lg cursor-pointer flex items-center gap-2 transition ${this.selectedPaymentMethod === 'كاش' ? 'bg-slate-900 text-white border-slate-900 font-bold' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'}">
                                     <input type="radio" name="paymentMethod" value="كاش" ${this.selectedPaymentMethod === 'كاش' ? 'checked' : ''} onchange="window.App.POS.setPaymentMethod('كاش')" class="hidden">
                                     <i class="fa-solid fa-money-bill-wave text-xs"></i>
@@ -737,10 +730,10 @@
                                                             <i class="fa-solid fa-user"></i>
                                                         </div>
                                                         <div class="leading-tight">
-                                                            <div class="font-bold text-slate-900 text-xs">${selectedClient.name}</div>
+                                                            <div class="font-bold text-slate-900 text-xs">${esc(selectedClient.name)}</div>
                                                             <div class="text-[10px] text-slate-500 font-mono">
-                                                                ${selectedClient.phone || 'بدون هاتف'} 
-                                                                ${selectedClient.totalDebt > 0 ? `• مديونية سابقة: <span class="text-amber-800 font-bold">${selectedClient.totalDebt} ج.م</span>` : '• لا توجد ديون سابقة'}
+                                                                ${esc(selectedClient.phone || 'بدون هاتف')}
+                                                                ${selectedClient.totalDebt > 0 ? `• مديونية سابقة: <span class="text-amber-800 font-bold">${esc(selectedClient.totalDebt)} ج.م</span>` : '• لا توجد ديون سابقة'}
                                                             </div>
                                                         </div>
                                                     </div>
@@ -758,7 +751,7 @@
                                                         </span>
                                                         <input type="text" id="clientSearchInput"
                                                             placeholder="ابحث بالاسم أو التليفون، أو اكتب اسماً جديداً..."
-                                                            value="${this.clientSearchQuery}"
+                                                            value="${esc(this.clientSearchQuery)}"
                                                             onfocus="window.App.POS.onClientSearchInput(this.value)"
                                                             oninput="window.App.POS.onClientSearchInput(this.value)"
                                                             onkeydown="window.App.POS.onClientSearchKeyDown(event)"
@@ -786,8 +779,8 @@
                                     <div class="flex items-center justify-between pt-1">
                                         <span class="text-[11px] text-amber-900">المدفوع الآن نقداً:</span>
                                         <div class="flex items-center gap-1">
-                                            <input type="number" id="posPaidAmountInput" min="0" max="${total}" step="1" 
-                                                value="${this.paidAmountInput}" 
+                                            <input type="number" id="posPaidAmountInput" min="0" max="${esc(total)}" step="1"
+                                                value="${esc(this.paidAmountInput)}"
                                                 oninput="window.App.POS.onPaidAmountInput(this.value)"
                                                 class="w-20 px-2 py-1 bg-white border border-amber-300 rounded text-center text-xs font-mono font-bold">
                                             <span class="text-[10px] text-amber-900">ج.م</span>
@@ -813,8 +806,8 @@
                 </div>
 
                 <!-- نافذة منبثقة سريعة لإضافة عميل جديد للبيع الآجل -->
-                <div id="posQuickClientModal" class="fixed inset-0 bg-slate-900/40 hidden items-center justify-center p-4 z-50">
-                    <div class="bg-white rounded-xl max-w-sm w-full p-5 border border-slate-200 shadow-xl">
+                <div id="posQuickClientModal" class="fixed inset-0 bg-slate-900/40 hidden items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+                    <div class="bg-white rounded-xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 border border-slate-200 shadow-xl">
                         <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
                             <h4 class="text-xs font-bold text-slate-900">إضافة عميل سريع (للبيع الآجل)</h4>
                             <button onclick="window.App.POS.closeQuickClientModal()" class="text-slate-400 hover:text-slate-600">
@@ -876,25 +869,18 @@
             const q = this.searchQuery;
             const cat = this.currentCategory;
 
-            const filtered = products.filter(p => {
+            const categoryProducts = products.filter(p => {
                 // فلتر التصنيف
                 if (cat === 'print' && !p.isService) return false;
                 if (cat === 'stationery' && p.isService) return false;
-
-                // فلتر البحث
-                if (q) {
-                    const matchName = p.name.toLowerCase().includes(q);
-                    const matchCode = p.code && p.code.toLowerCase().includes(q);
-                    const matchBarcode = p.barcode && p.barcode.includes(q);
-                    return matchName || matchCode || matchBarcode;
-                }
                 return true;
             });
+            const filtered = window.App.Search.filterAndSort(categoryProducts, q, p => [p.code, p.barcode, p.name, p.category]);
 
             if (filtered.length === 0) {
                 container.innerHTML = `
                     <div class="col-span-full py-8 text-center text-slate-400 text-xs">
-                        لا توجد أصناف مطابقة لكلمة البحث "${q}"
+                        لا توجد أصناف مطابقة لكلمة البحث "${esc(q)}"
                     </div>
                 `;
                 return;
@@ -905,25 +891,25 @@
                 const isLowStock = !p.isService && p.stock <= (p.minStock || 15);
 
                 return `
-                    <div onclick="${isOutOfStock ? '' : `window.App.POS.addToCart('${p.id}')`}"
+                    <div onclick="${isOutOfStock ? '' : `window.App.POS.addToCart('${safeId(p.id)}')`}"
                         class="p-3 bg-white border border-slate-200 rounded-lg hover:border-slate-400 transition cursor-pointer flex flex-col justify-between h-24 ${isOutOfStock ? 'opacity-50 cursor-not-allowed bg-slate-50' : ''}">
                         <div>
                             <div class="flex items-center justify-between gap-1 mb-1">
                                 <span class="font-mono text-[10px] bg-slate-100 text-slate-600 px-1 py-0.5 rounded border border-slate-200">
-                                    #${p.code || 'SVC'}
+                                    #${esc(p.code || 'SVC')}
                                 </span>
                                 ${p.isService ? `
                                     <span class="text-[10px] text-slate-500 font-medium">خدمة مرنة</span>
                                 ` : `
                                     <span class="text-[10px] font-mono ${isOutOfStock ? 'text-red-600 font-bold' : isLowStock ? 'text-amber-700 font-bold' : 'text-slate-500'}">
-                                        المخزون: ${p.stock}
+                                        المخزون: ${esc(p.stock)}
                                     </span>
                                 `}
                             </div>
-                            <h4 class="text-xs font-semibold text-slate-900 leading-tight line-clamp-2">${p.name}</h4>
+                            <h4 class="text-xs font-semibold text-slate-900 leading-tight line-clamp-2">${esc(p.name)}</h4>
                         </div>
                         <div class="flex items-center justify-between pt-1 border-t border-slate-100">
-                            <span class="text-xs font-bold font-mono text-slate-900">${p.sellPrice} ج.م</span>
+                            <span class="text-xs font-bold font-mono text-slate-900">${esc(p.sellPrice)} ج.م</span>
                             <span class="text-[10px] text-slate-400 hover:text-slate-900">
                                 <i class="fa-solid fa-plus"></i> إضافة
                             </span>
@@ -934,8 +920,10 @@
         },
 
         setCategory: function (cat) {
-            this.currentCategory = cat;
-            this.render();
+            const validCategories = ['all', 'print', 'stationery'];
+            if (validCategories.indexOf(cat) === -1) return;
+
+            window.App.router.navigate(`#/admin/pos?cat=${encodeURIComponent(cat)}`);
         },
 
         setPaymentMethod: function (method) {

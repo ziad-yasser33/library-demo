@@ -6,6 +6,8 @@
 
 (function () {
     window.App = window.App || {};
+    const esc = value => window.App.Security.escapeHtml(value);
+    const safeId = value => window.App.Security.safeIdentifier(value);
 
     const Shift = {
         init: function () {
@@ -199,13 +201,13 @@
                         <div>
                             <div class="flex items-center gap-2.5">
                                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
-                                <h3 class="font-bold text-slate-900 text-sm">الوردية الحالية المفتوحة (#${currentShift.id})</h3>
+                                <h3 class="font-bold text-slate-900 text-sm">الوردية الحالية المفتوحة (#${esc(currentShift.id)})</h3>
                                 <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                    وردية ${currentShift.shiftType}
+                                    وردية ${esc(currentShift.shiftType)}
                                 </span>
                             </div>
                             <div class="text-xs text-slate-500 mt-1 font-mono">
-                                الموظف المسؤول: <strong class="text-slate-800">${currentShift.employeeName}</strong> • وقت الفتح: ${currentShift.openedAt}
+                                الموظف المسؤول: <strong class="text-slate-800">${esc(currentShift.employeeName)}</strong> • وقت الفتح: ${esc(currentShift.openedAt)}
                             </div>
                         </div>
 
@@ -220,7 +222,7 @@
 
                     <!-- 2. معادلة الكاش بالدرج والملخص المالي الحي (The Shift Equation - FR-4.3) -->
                     <div class="bg-white border border-slate-200 rounded-xl p-4">
-                        <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
+                        <div class="flex flex-wrap gap-2 items-center justify-between pb-3 mb-3 border-b border-slate-100">
                             <div>
                                 <h4 class="text-xs font-bold text-slate-900">حركة النقدية الحية بالدرج (معادلة الكاش المتوقع):</h4>
                                 <span class="text-[11px] text-slate-400">الكاش = عهدة البداية + مبيعات POS + تحصيل التقديمات - توريدات فوري - المصروفات</span>
@@ -228,7 +230,7 @@
                             <div class="text-left">
                                 <span class="text-[10px] text-slate-400 block font-semibold">المحافظ الإلكترونية (مفصولة)</span>
                                 <span class="text-xs font-bold font-mono text-blue-900 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded inline-block">
-                                    ${walletsTot} ج.م (كاش/إنستا)
+                                    ${esc(walletsTot)} ج.م (كاش/إنستا)
                                 </span>
                             </div>
                         </div>
@@ -237,28 +239,28 @@
                         <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 text-center text-xs">
                             <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
                                 <span class="text-[10px] text-slate-500 block">عهدة البداية (+)</span>
-                                <span class="text-sm font-bold font-mono text-slate-800 mt-0.5 block">${startFloat} ج.م</span>
+                                <span class="text-sm font-bold font-mono text-slate-800 mt-0.5 block">${esc(startFloat)} ج.م</span>
                             </div>
                             <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
                                 <span class="text-[10px] text-slate-500 block">مبيعات كاش POS (+)</span>
-                                <span class="text-sm font-bold font-mono text-slate-800 mt-0.5 block">${cashSales} ج.م</span>
+                                <span class="text-sm font-bold font-mono text-slate-800 mt-0.5 block">${esc(cashSales)} ج.م</span>
                             </div>
                             <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
                                 <span class="text-[10px] text-slate-500 block">كاش تقديمات/CV (+)</span>
-                                <span class="text-sm font-bold font-mono text-slate-800 mt-0.5 block">${appCash} ج.م</span>
+                                <span class="text-sm font-bold font-mono text-slate-800 mt-0.5 block">${esc(appCash)} ج.م</span>
                             </div>
                             <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
                                 <span class="text-[10px] text-amber-700 block">توريد فوري (-)</span>
-                                <span class="text-sm font-bold font-mono text-amber-900 mt-0.5 block">-${fawryTot} ج.م</span>
+                                <span class="text-sm font-bold font-mono text-amber-900 mt-0.5 block">-${esc(fawryTot)} ج.م</span>
                             </div>
                             <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
                                 <span class="text-[10px] text-red-700 block">مصروفات درج (-)</span>
-                                <span class="text-sm font-bold font-mono text-red-900 mt-0.5 block">-${expensesTot} ج.م</span>
+                                <span class="text-sm font-bold font-mono text-red-900 mt-0.5 block">-${esc(expensesTot)} ج.م</span>
                             </div>
                             <!-- الناتج النهائي المتوقع -->
                             <div class="p-2.5 bg-slate-900 text-white rounded-lg border border-slate-800 shadow-xs flex flex-col justify-center">
                                 <span class="text-[10px] text-slate-300 block">الكاش المتوقع بالدرج (=)</span>
-                                <span class="text-base font-bold font-mono text-white mt-0.5 block">${expectedCash.toFixed(1)} ج.م</span>
+                                <span class="text-base font-bold font-mono text-white mt-0.5 block">${esc(expectedCash.toFixed(1))} ج.م</span>
                             </div>
                         </div>
                     </div>
@@ -275,7 +277,7 @@
                                     </div>
                                     <h4 class="text-xs font-bold text-slate-900">توريدات فوري الحكومية (تخصم من الدرج)</h4>
                                 </div>
-                                <span class="text-[11px] font-mono text-slate-500">إجمالي الوردية: ${fawryTot} ج.م</span>
+                                <span class="text-[11px] font-mono text-slate-500">إجمالي الوردية: ${esc(fawryTot)} ج.م</span>
                             </div>
 
                             <!-- فورم تسجيل توريد فوري -->
@@ -285,11 +287,11 @@
                                     <select id="fawryAppSelect" class="w-full p-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800">
                                         <option value="">-- حركة مستقلة / غير مربوطة بطلب --</option>
                                         ${apps.slice(0, 8).map(a => `
-                                            <option value="${a.id}">#${a.id} - ${a.clientName} (${a.competitionTitle})</option>
+                                            <option value="${esc(safeId(a.id))}">#${esc(a.id)} - ${esc(a.clientName)} (${esc(a.competitionTitle)})</option>
                                         `).join('')}
                                     </select>
                                 </div>
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <div>
                                         <label class="block text-[11px] font-semibold text-slate-700 mb-1">بيان الخدمة / الرسوم *</label>
                                         <input type="text" id="fawryServiceName" placeholder="مثال: رسوم سحب ملف معاوني أمن" required
@@ -307,11 +309,11 @@
                             </form>
 
                             <!-- جدول حركات فوري للوردية -->
-                            <div class="max-h-44 overflow-y-auto">
+                            <div class="max-h-44 overflow-y-auto overflow-x-auto">
                                 ${shiftRemittances.length === 0 ? `
                                     <div class="text-center py-4 text-slate-400 text-xs">لا توجد حركات توريد فوري مسجلة في هذه الوردية.</div>
                                 ` : `
-                                    <table class="w-full text-right text-xs">
+                                    <table class="w-full min-w-[600px] text-right text-xs">
                                         <thead>
                                             <tr class="border-b border-slate-200 text-slate-500 text-[11px]">
                                                 <th class="pb-1.5">البيان</th>
@@ -322,9 +324,9 @@
                                         <tbody class="divide-y divide-slate-100">
                                             ${shiftRemittances.map(r => `
                                                 <tr>
-                                                    <td class="py-1.5 font-medium text-slate-800">${r.serviceName}</td>
-                                                    <td class="py-1.5 text-slate-500 font-mono text-[11px]">${r.clientName}</td>
-                                                    <td class="py-1.5 text-left font-mono font-bold text-amber-900">-${r.amount} ج.م</td>
+                                                    <td class="py-1.5 font-medium text-slate-800">${esc(r.serviceName)}</td>
+                                                    <td class="py-1.5 text-slate-500 font-mono text-[11px]">${esc(r.clientName)}</td>
+                                                    <td class="py-1.5 text-left font-mono font-bold text-amber-900">-${esc(r.amount)} ج.م</td>
                                                 </tr>
                                             `).join('')}
                                         </tbody>
@@ -342,12 +344,12 @@
                                     </div>
                                     <h4 class="text-xs font-bold text-slate-900">المسحوبات والمصروفات اليومية</h4>
                                 </div>
-                                <span class="text-[11px] font-mono text-slate-500">إجمالي الوردية: ${expensesTot} ج.م</span>
+                                <span class="text-[11px] font-mono text-slate-500">إجمالي الوردية: ${esc(expensesTot)} ج.م</span>
                             </div>
 
                             <!-- فورم تسجيل مصروف -->
                             <form onsubmit="window.App.Shift.handleAddExpense(event)" class="space-y-2 text-xs bg-slate-50 p-3 rounded-lg border border-slate-200">
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <div>
                                         <label class="block text-[11px] font-semibold text-slate-700 mb-1">بند المصروف</label>
                                         <select id="expenseCategory" class="w-full p-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800">
@@ -375,11 +377,11 @@
                             </form>
 
                             <!-- جدول مصروفات الوردية -->
-                            <div class="max-h-44 overflow-y-auto">
+                            <div class="max-h-44 overflow-y-auto overflow-x-auto">
                                 ${shiftExpenses.length === 0 ? `
                                     <div class="text-center py-4 text-slate-400 text-xs">لا توجد مصروفات مسجلة في هذه الوردية.</div>
                                 ` : `
-                                    <table class="w-full text-right text-xs">
+                                    <table class="w-full min-w-[600px] text-right text-xs">
                                         <thead>
                                             <tr class="border-b border-slate-200 text-slate-500 text-[11px]">
                                                 <th class="pb-1.5">البند والبيان</th>
@@ -390,10 +392,10 @@
                                             ${shiftExpenses.map(exp => `
                                                 <tr>
                                                     <td class="py-1.5">
-                                                        <span class="font-bold text-slate-800 block">${exp.title}</span>
-                                                        <span class="text-[10px] text-slate-400">${exp.category} • ${exp.user}</span>
+                                                        <span class="font-bold text-slate-800 block">${esc(exp.title)}</span>
+                                                        <span class="text-[10px] text-slate-400">${esc(exp.category)} • ${esc(exp.user)}</span>
                                                     </td>
-                                                    <td class="py-1.5 text-left font-mono font-bold text-red-800">-${exp.amount} ج.م</td>
+                                                    <td class="py-1.5 text-left font-mono font-bold text-red-800">-${esc(exp.amount)} ج.م</td>
                                                 </tr>
                                             `).join('')}
                                         </tbody>
@@ -406,7 +408,7 @@
 
                     <!-- 4. شاشة تقفيل الوردية والجرد الفعلي للنقود (FR-4.3, UC-09) -->
                     <div id="shiftClosingSection" class="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-                        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                        <div class="flex flex-wrap gap-2 items-center justify-between pb-3 border-b border-slate-100">
                             <div>
                                 <h4 class="text-sm font-bold text-slate-900 flex items-center gap-2">
                                     <i class="fa-solid fa-vault text-slate-700"></i>
@@ -415,7 +417,7 @@
                                 <span class="text-xs text-slate-500">عد النقدية الورقية الفعلية الموجودة بالدرج وأدخلها لمطابقتها مع الكاش المتوقع آلياً.</span>
                             </div>
                             <span class="text-xs font-mono font-bold bg-slate-100 px-3 py-1 rounded border border-slate-200">
-                                المتوقع آلياً: ${expectedCash.toFixed(1)} ج.م
+                                المتوقع آلياً: ${esc(expectedCash.toFixed(1))} ج.م
                             </span>
                         </div>
 
@@ -441,7 +443,7 @@
                                 <!-- عهدة الفكة المرحلة للوردية القادمة -->
                                 <div>
                                     <label class="block font-semibold text-slate-700 mb-1.5">عهدة الفكة المرحلة للوردية القادمة (ج.م)</label>
-                                    <input type="number" id="closeNextShiftFloat" value="${startFloat}" min="0" step="10"
+                                    <input type="number" id="closeNextShiftFloat" value="${esc(startFloat)}" min="0" step="10"
                                         class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold font-mono text-slate-900">
                                 </div>
                             </div>
@@ -452,7 +454,7 @@
                                     class="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded text-xs focus:bg-white focus:outline-none focus:border-slate-800">
                             </div>
 
-                            <div class="pt-2 flex items-center justify-between">
+                            <div class="pt-2 flex flex-wrap gap-2 items-center justify-between">
                                 <span class="text-[11px] text-slate-500">
                                     <i class="fa-solid fa-lightbulb text-amber-500 text-xs ml-1"></i> بعد الضغط على التقفيل، ستُقفل هذه الوردية وتُرحل لتقارير الإدارة ولن يمكن التعديل على معاملاتها.
                                 </span>
@@ -495,7 +497,7 @@
 
             return `
                 <div class="overflow-x-auto">
-                    <table class="w-full text-right text-xs">
+                    <table class="w-full min-w-[600px] text-right text-xs">
                         <thead>
                             <tr class="border-b border-slate-200 text-slate-500 font-medium">
                                 <th class="pb-2">رقم الوردية</th>
@@ -513,28 +515,28 @@
                                 const varVal = s.variance || 0;
                                 return `
                                     <tr>
-                                        <td class="py-2.5 font-mono font-bold text-slate-800">#${s.id}</td>
+                                        <td class="py-2.5 font-mono font-bold text-slate-800">#${esc(s.id)}</td>
                                         <td class="py-2.5">
-                                            <span class="font-bold text-slate-800 block">${s.employeeName}</span>
-                                            <span class="text-[10px] text-slate-500">${s.shiftType}</span>
+                                            <span class="font-bold text-slate-800 block">${esc(s.employeeName)}</span>
+                                            <span class="text-[10px] text-slate-500">${esc(s.shiftType)}</span>
                                         </td>
                                         <td class="py-2.5 text-slate-500 text-[11px] font-mono leading-tight">
-                                            <div>${s.openedAt}</div>
-                                            <div class="text-slate-400">${s.closedAt || 'مغلقة'}</div>
+                                            <div>${esc(s.openedAt)}</div>
+                                            <div class="text-slate-400">${esc(s.closedAt || 'مغلقة')}</div>
                                         </td>
-                                        <td class="py-2.5 font-mono text-slate-800">${(s.cashSales || 0) + (s.applicationsCash || 0)} ج.م</td>
+                                        <td class="py-2.5 font-mono text-slate-800">${esc((s.cashSales || 0) + (s.applicationsCash || 0))} ج.م</td>
                                         <td class="py-2.5 font-mono text-slate-600 text-[11px]">
-                                            فوري: -${s.fawryRemittanceTotal || 0} | مصاريف: -${s.expensesTotal || 0}
+                                            فوري: -${esc(s.fawryRemittanceTotal || 0)} | مصاريف: -${esc(s.expensesTotal || 0)}
                                         </td>
-                                        <td class="py-2.5 font-mono font-bold text-slate-800">${s.expectedCash || 0} ج.م</td>
-                                        <td class="py-2.5 font-mono font-bold text-slate-900">${s.actualCash !== null ? s.actualCash + ' ج.م' : '-'}</td>
+                                        <td class="py-2.5 font-mono font-bold text-slate-800">${esc(s.expectedCash || 0)} ج.م</td>
+                                        <td class="py-2.5 font-mono font-bold text-slate-900">${esc(s.actualCash !== null ? s.actualCash + ' ج.م' : '-')}</td>
                                         <td class="py-2.5 text-left font-mono">
                                             ${varVal === 0 ? `
                                                 <span class="text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded font-bold text-[11px]">مطابقة (0)</span>
                                             ` : varVal > 0 ? `
-                                                <span class="text-blue-800 bg-blue-50 px-2 py-0.5 rounded font-bold text-[11px]">زيادة (+${varVal})</span>
+                                                <span class="text-blue-800 bg-blue-50 px-2 py-0.5 rounded font-bold text-[11px]">زيادة (+${esc(varVal)})</span>
                                             ` : `
-                                                <span class="text-red-800 bg-red-50 px-2 py-0.5 rounded font-bold text-[11px]">عجز (${varVal})</span>
+                                                <span class="text-red-800 bg-red-50 px-2 py-0.5 rounded font-bold text-[11px]">عجز (${esc(varVal)})</span>
                                             `}
                                         </td>
                                     </tr>

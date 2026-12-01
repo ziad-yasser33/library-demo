@@ -6,81 +6,210 @@
 
 (function () {
     window.App = window.App || {};
+    const CLIENT_SESSION_STORAGE_KEY = 'library_demo_client_session';
+    const esc = value => window.App.Security.escapeHtml(value);
+    const safeId = value => window.App.Security.safeIdentifier(value);
 
     const Client = {
-        session: null, // { nationalId, phone, client, isNew }
-        activeTab: 'my_apps', // 'my_apps', 'new_app', 'new_cv', 'contact'
+        session: null, // { email, clientId, client, isNew }
+        activeTab: 'new_app', // 'my_apps', 'new_app', 'new_cv', 'contact'
         selectedCompId: null,
+        pendingOtpEmail: '',
+        pendingOtpCode: '',
+        suppressStoreRender: false,
 
         init: function () {
+            try {
+                const storedSession = localStorage.getItem(CLIENT_SESSION_STORAGE_KEY);
+                if (storedSession) {
+                    const parsedSession = JSON.parse(storedSession);
+                    this.session = parsedSession && parsedSession.email
+                        ? { email: parsedSession.email.toLowerCase().trim(), clientId: parsedSession.clientId || null }
+                        : null;
+                }
+            } catch (err) {
+                console.warn('تعذر استعادة جلسة العميل المحفوظة:', err);
+                try {
+                    localStorage.removeItem(CLIENT_SESSION_STORAGE_KEY);
+                } catch (removeErr) {
+                    console.warn('تعذر حذف جلسة العميل غير الصالحة:', removeErr);
+                }
+                this.session = null;
+            }
+
+            this.syncLiveClient();
+            this.persistSession();
             this.bindEvents();
+        },
+
+        persistSession: function () {
+            try {
+                if (this.session) {
+                    const sessionIdentity = {
+                        email: (this.session.email || '').toLowerCase().trim(),
+                        clientId: this.session.client?.id || this.session.clientId || null
+                    };
+                    localStorage.setItem(CLIENT_SESSION_STORAGE_KEY, JSON.stringify(sessionIdentity));
+                } else {
+                    localStorage.removeItem(CLIENT_SESSION_STORAGE_KEY);
+                }
+            } catch (err) {
+                console.warn('تعذر حفظ جلسة العميل:', err);
+            }
+        },
+
+        syncLiveClient: function () {
+            if (!this.session) return;
+
+            const clients = window.App.Store.get('clients') || [];
+            const clientId = this.session.client?.id || this.session.clientId;
+            const previousClientId = this.session.clientId || this.session.client?.id || null;
+            const previousIsNew = Boolean(this.session.isNew);
+            const liveClient = (clientId && clients.find(client => client.id === clientId)) ||
+                (this.session.email && clients.find(client => (client.email || '').toLowerCase().trim() === this.session.email.toLowerCase().trim())) ||
+                null;
+
+            if (liveClient) {
+                this.session.client = liveClient;
+                this.session.clientId = liveClient.id;
+                this.session.isNew = false;
+            } else {
+                this.session.client = null;
+                this.session.clientId = null;
+                this.session.isNew = true;
+            }
+
+            if (previousClientId !== this.session.clientId || previousIsNew !== this.session.isNew) {
+                this.persistSession();
+            }
         },
 
         bindEvents: function () {
             window.App.Store.subscribe(() => {
-                if (window.App.router && window.App.router.currentView === 'client') {
+                if (!this.suppressStoreRender && window.App.router && window.App.router.currentView === 'client') {
                     this.render();
                 }
             });
         },
 
-        // تسجيل الدخول السريع للعملاء التجريبيين (للاختبار السريع)
-        quickDemoLogin: function (nationalId, phone) {
-            const res = window.App.Store.clientAuth(nationalId, phone);
-            if (res.success) {
-                this.session = res;
-                window.App.showToast(`مرحباً بك في بوابة العميل`, 'success');
-                this.render();
-            } else {
-                window.App.showToast(res.error, 'error');
+        requestClientOtp: function (e) {
+            if (e) e.preventDefault();
+            const emailInput = document.getElementById('clientOtpEmail');
+            const email = (emailInput?.value || this.pendingOtpEmail || '').toLowerCase().trim();
+            const result = window.App.Store.requestClientOtp(email);
+            if (!result.success) {
+                window.App.showToast(result.error, 'error');
+                return;
+            }
+
+            this.pendingOtpEmail = result.email;
+            this.pendingOtpCode = result.code;
+            this.render();
+            window.App.showToast(`تم إرسال كود التحقق إلى ${result.email}`, 'success');
+        },
+
+        quickDemoOtp: function () {
+            this.pendingOtpEmail = 'mahmoud@example.com';
+            const result = window.App.Store.requestClientOtp(this.pendingOtpEmail);
+            if (!result.success) {
+                window.App.showToast(result.error, 'error');
+                return;
+            }
+
+            this.pendingOtpCode = result.code;
+            this.render();
+            window.App.showToast('تم إنشاء كود تجريبي لبريد محمود', 'success');
+        },
+
+        copyOtpAndFill: function () {
+            const codeInput = document.getElementById('clientOtpCode');
+            if (codeInput) {
+                codeInput.value = this.pendingOtpCode;
+                codeInput.focus();
+            }
+            if (navigator.clipboard && this.pendingOtpCode) {
+                navigator.clipboard.writeText(this.pendingOtpCode).catch(() => {});
             }
         },
 
-        // تسجيل الدخول اليدوي
-        handleLogin: function (e) {
+        verifyClientOtp: function (e) {
             e.preventDefault();
-            const nationalId = document.getElementById('clientLoginNatId').value.trim();
-            const phone = document.getElementById('clientLoginPhone').value.trim();
-
-            const res = window.App.Store.clientAuth(nationalId, phone);
-            if (res.success) {
-                this.session = res;
-                if (res.isNew) {
-                    window.App.showToast('أهلاً بك عميلاً جديداً! يمكنك الآن التقديم ورفع أوراقك فوراً', 'info');
-                    this.activeTab = 'new_app';
-                } else {
-                    window.App.showToast(`مرحباً بك، ${res.client?.name || ''}`, 'success');
-                    this.activeTab = 'my_apps';
+            const code = document.getElementById('clientOtpCode')?.value || '';
+            const result = window.App.Store.verifyClientOtp(this.pendingOtpEmail, code);
+            if (!result.success) {
+                if (result.locked) {
+                    this.pendingOtpCode = '';
+                    this.render();
                 }
-                this.render();
-            } else {
-                window.App.showToast(res.error, 'error');
+                window.App.showToast(result.error, 'error');
+                return;
             }
+
+            this.session = {
+                email: result.email,
+                clientId: result.clientId,
+                client: result.client,
+                isNew: result.isNew
+            };
+            this.pendingOtpCode = '';
+            this.persistSession();
+            this.syncLiveClient();
+            this.render();
+            window.App.showToast(result.client ? `مرحباً بك، ${result.client.name}` : 'تم تأكيد بريدك الإلكتروني', 'success');
+        },
+
+        changeOtpEmail: function () {
+            this.pendingOtpEmail = '';
+            this.pendingOtpCode = '';
+            window.App.Store.clientOtps = {};
+            this.render();
+        },
+
+        establishCheckoutSession: function (client) {
+            this.session = {
+                email: (client.email || '').toLowerCase().trim(),
+                clientId: client.id,
+                client,
+                isNew: false
+            };
+            this.persistSession();
         },
 
         logout: function () {
             this.session = null;
-            this.activeTab = 'my_apps';
+            this.pendingOtpEmail = '';
+            this.pendingOtpCode = '';
+            this.persistSession();
             window.App.showToast('تم تسجيل الخروج من بوابة العميل', 'info');
-            this.render();
+            this.setTab('my_apps');
         },
 
         setTab: function (tab) {
-            this.activeTab = tab;
-            this.render();
+            const tabRoutes = {
+                my_apps: '#/my-apps',
+                new_app: '#/new-app',
+                new_cv: '#/new-cv',
+                contact: '#/contact'
+            };
+            const route = tabRoutes[tab];
+            if (route && window.App.router) {
+                window.App.router.navigate(route);
+            }
         },
 
         // تقديم طلب مسابقة جديد من البوابة (FR-5.2)
-        handleSubmitApplication: function (e) {
+        handleSubmitApplication: async function (e) {
             e.preventDefault();
             const compId = document.getElementById('portalCompSelect').value;
             const clientName = document.getElementById('portalClientName').value.trim();
+            const email = document.getElementById('portalClientEmail').value.toLowerCase().trim();
+            const phone = document.getElementById('portalClientPhone').value.trim();
             const paymentType = document.querySelector('input[name="portalPaymentType"]:checked')?.value || 'تحويل إلكتروني';
             const govEmail = document.getElementById('portalGovEmail').value.trim();
             const govPassword = document.getElementById('portalGovPassword').value.trim();
 
-            if (!clientName) {
-                window.App.showToast('الاسم ثلاثي أو رباعي مطلوب', 'error');
+            if (!clientName || !email || !phone) {
+                window.App.showToast('الاسم والبريد الإلكتروني ورقم التليفون مطلوبة', 'error');
                 return;
             }
 
@@ -88,16 +217,62 @@
             const comp = comps.find(c => c.id === compId);
             if (!comp) return;
 
+            const submitButton = e.submitter || e.currentTarget.querySelector('button[type="submit"]');
+            if (submitButton?.disabled) return;
+            if (submitButton) submitButton.disabled = true;
+
+            const normalizedEmail = email.toLowerCase().trim();
+            const existingClient = (window.App.Store.get('clients') || []).find(client =>
+                (client.email || '').toLowerCase().trim() === normalizedEmail
+            );
+            const sessionEmail = (this.session?.email || '').toLowerCase().trim();
+            const shouldAuthenticate = !existingClient || (this.session && sessionEmail === normalizedEmail);
+            let client = null;
+
             const stage1 = comp.stages[0] || { id: 1, name: 'المرحلة الأولى', price: 100 };
             const isOnlineTransfer = paymentType === 'تحويل إلكتروني';
+            const uploadedAt = new Date().toLocaleDateString('ar-EG');
+            const attachments = [];
+            const fileInput = document.getElementById('portalAppFile');
+            const receiptInput = document.getElementById('portalAppReceipt');
 
+            for (const [input, fallbackName, fallbackUrl] of [
+                [fileInput, 'صورة_البطاقة_الشخصية.jpg', 'https://placehold.co/400x250/png?text=National+ID'],
+                ...(isOnlineTransfer ? [[receiptInput, 'إيصال_التحويل_الإلكتروني.jpg', 'https://placehold.co/300x500/png?text=Payment+Receipt']] : [])
+            ]) {
+                const file = input?.files?.[0];
+                if (!file) {
+                    if (input === fileInput || isOnlineTransfer) attachments.push({ name: fallbackName, url: fallbackUrl, uploadedAt });
+                    continue;
+                }
+                const validation = window.App.Security.validateFile(file);
+                if (!validation.ok) {
+                    window.App.showToast(validation.error, 'error');
+                    if (submitButton) submitButton.disabled = false;
+                    return;
+                }
+                const url = await window.App.Security.fileToStorableUrl(file, fallbackUrl);
+                attachments.push({ name: file.name, url, uploadedAt });
+            }
+
+            if (shouldAuthenticate) {
+                this.suppressStoreRender = true;
+                try {
+                    client = window.App.Store.upsertClientByEmail({ email, name: clientName, phone });
+                } finally {
+                    this.suppressStoreRender = false;
+                }
+            }
+
+            this.suppressStoreRender = true;
             try {
                 const app = window.App.Store.createApplication({
                     competitionId: comp.id,
                     competitionTitle: comp.title,
                     clientName: clientName,
-                    phone: this.session.phone,
-                    nationalId: this.session.nationalId,
+                    email: email,
+                    clientId: client?.id || existingClient?.id || null,
+                    phone: phone,
                     stageId: stage1.id,
                     stageName: stage1.name,
                     stagePrice: stage1.price,
@@ -109,59 +284,39 @@
                     lastMessage: isOnlineTransfer 
                         ? 'تم استلام أوراقك وسكرين شوت التحويل بنجاح، وجاري مراجعة الموظف للبدء في التسجيل.'
                         : 'تم تسجيل طلبك مبدئياً. يرجى التوجه لمقر المكتبة لسداد الرسوم والبدء.',
-                    attachments: (function () {
-                        const atts = [];
-                        const fileInput = document.getElementById('portalAppFile');
-                        const receiptInput = document.getElementById('portalAppReceipt');
-                        if (fileInput && fileInput.files && fileInput.files[0]) {
-                            atts.push({
-                                name: fileInput.files[0].name,
-                                url: URL.createObjectURL(fileInput.files[0]),
-                                uploadedAt: new Date().toLocaleDateString('ar-EG')
-                            });
-                        } else {
-                            atts.push({
-                                name: 'صورة_البطاقة_الشخصية.jpg',
-                                url: 'https://placehold.co/400x250/png?text=National+ID',
-                                uploadedAt: new Date().toLocaleDateString('ar-EG')
-                            });
-                        }
-                        if (receiptInput && receiptInput.files && receiptInput.files[0]) {
-                            atts.push({
-                                name: receiptInput.files[0].name,
-                                url: URL.createObjectURL(receiptInput.files[0]),
-                                uploadedAt: new Date().toLocaleDateString('ar-EG')
-                            });
-                        } else if (isOnlineTransfer) {
-                            atts.push({
-                                name: 'إيصال_التحويل_الإلكتروني.jpg',
-                                url: 'https://placehold.co/300x500/png?text=Payment+Receipt',
-                                uploadedAt: new Date().toLocaleDateString('ar-EG')
-                            });
-                        }
-                        return atts;
-                    })()
+                    attachments
                 });
+                this.suppressStoreRender = false;
 
-                // تحديث ملف العميل في الجلسة إذا كان جديداً
-                const updatedClient = (window.App.Store.get('clients') || []).find(c => c.nationalId === this.session.nationalId);
-                if (updatedClient) {
-                    this.session.client = updatedClient;
-                    this.session.isNew = false;
+                if (shouldAuthenticate) {
+                    this.establishCheckoutSession(client);
+                    this.pendingOtpEmail = '';
+                    this.pendingOtpCode = '';
+                    this.syncLiveClient();
+                    window.App.showToast(`تم إرسال طلب التقديم #${app.id} بنجاح!`, 'success');
+                } else {
+                    if (this.session) {
+                        this.session = null;
+                        this.persistSession();
+                    }
+                    this.pendingOtpEmail = normalizedEmail;
+                    this.pendingOtpCode = '';
+                    window.App.showToast('تم تسجيل طلبك بنجاح وربطه بحسابك! أدخل كود التحقق (OTP) لاستعراض سجل طلباتك.', 'success');
                 }
-
-                window.App.showToast(`تم إرسال طلب التقديم #${app.id} بنجاح!`, 'success');
-                this.activeTab = 'my_apps';
-                this.render();
+                this.setTab('my_apps');
             } catch (err) {
+                this.suppressStoreRender = false;
+                if (submitButton) submitButton.disabled = false;
                 window.App.showToast(err.message, 'error');
             }
         },
 
         // طلب سيرة ذاتية (CV) من البوابة (FR-3.1)
-        handleSubmitCvOrder: function (e) {
+        handleSubmitCvOrder: async function (e) {
             e.preventDefault();
             const clientName = document.getElementById('portalCvName').value.trim();
+            const email = document.getElementById('portalCvEmail').value.toLowerCase().trim();
+            const phone = document.getElementById('portalCvPhone').value.trim();
             const lang = document.getElementById('portalCvLang').value;
             const title = document.getElementById('portalCvTitle').value.trim();
             const education = document.getElementById('portalCvEducation').value.trim();
@@ -169,25 +324,64 @@
             const skills = document.getElementById('portalCvSkills').value.trim();
             const settings = window.App.Store.get('settings') || {};
 
+            if (!clientName || !email || !phone) {
+                window.App.showToast('الاسم والبريد الإلكتروني ورقم التليفون مطلوبة', 'error');
+                return;
+            }
+
+            const submitButton = e.submitter || e.currentTarget.querySelector('button[type="submit"]');
+            if (submitButton?.disabled) return;
+            if (submitButton) submitButton.disabled = true;
+
+            const normalizedEmail = email.toLowerCase().trim();
+            const existingClient = (window.App.Store.get('clients') || []).find(client =>
+                (client.email || '').toLowerCase().trim() === normalizedEmail
+            );
+            const sessionEmail = (this.session?.email || '').toLowerCase().trim();
+            const shouldAuthenticate = !existingClient || (this.session && sessionEmail === normalizedEmail);
+            let client = null;
+
             const cvPrice = settings.cvPrice || 80;
             const deposit = cvPrice * ((settings.cvDepositPercent || 50) / 100);
 
             const photoInput = document.getElementById('portalCvPhoto');
             let avatarUrl = '';
+            let avatarFileName = '';
             if (photoInput && photoInput.files && photoInput.files[0]) {
-                avatarUrl = URL.createObjectURL(photoInput.files[0]);
+                const photoFile = photoInput.files[0];
+                const validation = window.App.Security.validateFile(photoFile);
+                if (!validation.ok) {
+                    window.App.showToast(validation.error, 'error');
+                    if (submitButton) submitButton.disabled = false;
+                    return;
+                }
+                avatarFileName = photoFile.name;
+                avatarUrl = await window.App.Security.fileToStorableUrl(photoFile, 'https://placehold.co/200x200/png?text=Photo');
             }
 
+            if (shouldAuthenticate) {
+                this.suppressStoreRender = true;
+                try {
+                    client = window.App.Store.upsertClientByEmail({ email, name: clientName, phone });
+                } finally {
+                    this.suppressStoreRender = false;
+                }
+            }
+
+            this.suppressStoreRender = true;
             try {
                 const cvOrder = window.App.Store.createCvOrder({
                     clientName: clientName,
-                    phone: this.session.phone,
+                    email: email,
+                    clientId: client?.id || existingClient?.id || null,
+                    phone: phone,
                     lang: lang,
                     totalPrice: cvPrice,
                     depositPaid: deposit,
                     paymentMethod: 'فودافون كاش',
                     status: 'قيد المراجعة',
                     avatarUrl: avatarUrl || undefined,
+                    avatarFileName: avatarFileName || undefined,
                     data: {
                         title: title || 'لم يحدد',
                         education: education || 'لم يحدد',
@@ -196,60 +390,79 @@
                         courses: 'لم تسجل كورسات'
                     }
                 });
+                this.suppressStoreRender = false;
 
-                window.App.showToast(`تم إرسال بيانات الـ CV #${cvOrder.id} بنجاح! جاري المراجعة والتنفيذ.`, 'success');
-                this.activeTab = 'my_apps';
-                this.render();
+                if (shouldAuthenticate) {
+                    this.establishCheckoutSession(client);
+                    this.pendingOtpEmail = '';
+                    this.pendingOtpCode = '';
+                    this.syncLiveClient();
+                    window.App.showToast(`تم إرسال بيانات الـ CV #${cvOrder.id} بنجاح! جاري المراجعة والتنفيذ.`, 'success');
+                } else {
+                    if (this.session) {
+                        this.session = null;
+                        this.persistSession();
+                    }
+                    this.pendingOtpEmail = normalizedEmail;
+                    this.pendingOtpCode = '';
+                    window.App.showToast('تم تسجيل طلبك بنجاح وربطه بحسابك! أدخل كود التحقق (OTP) لاستعراض سجل طلباتك.', 'success');
+                }
+                this.setTab('my_apps');
             } catch (err) {
+                this.suppressStoreRender = false;
+                if (submitButton) submitButton.disabled = false;
                 window.App.showToast(err.message, 'error');
             }
         },
 
         // معاينة الملفات الحقيقية المرفوعة (صور أو PDF)
-        handleFilePreview: function (input, previewId) {
+        handleFilePreview: async function (input, previewId) {
             const previewEl = document.getElementById(previewId);
             if (!previewEl) return;
-            if (input.files && input.files[0]) {
-                const file = input.files[0];
-                const isImage = file.type.startsWith('image/');
-                const sizeKb = (file.size / 1024).toFixed(0);
-
-                if (isImage) {
-                    const reader = new FileReader();
-                    reader.onload = function (e) {
-                        previewEl.innerHTML = `
-                            <div class="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-2.5 mt-2 animate-fade-in text-right">
-                                <img src="${e.target.result}" class="w-10 h-10 object-cover rounded border border-slate-200 shrink-0">
-                                <div class="truncate leading-tight flex-1">
-                                    <span class="font-bold text-[11px] text-slate-800 block truncate">${file.name}</span>
-                                    <span class="text-[10px] text-emerald-700 font-mono"><i class="fa-solid fa-check text-[10px] ml-1"></i>جاهز للمعاينة (${sizeKb} KB)</span>
-                                </div>
-                            </div>
-                        `;
-                    };
-                    reader.readAsDataURL(file);
-                } else {
-                    previewEl.innerHTML = `
-                        <div class="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-2.5 mt-2 animate-fade-in text-right">
-                            <i class="fa-solid fa-file-pdf text-red-600 text-2xl shrink-0"></i>
-                            <div class="truncate leading-tight flex-1">
-                                <span class="font-bold text-[11px] text-slate-800 block truncate">${file.name}</span>
-                                <span class="text-[10px] text-emerald-700 font-mono"><i class="fa-solid fa-check text-[10px] ml-1"></i>مستند PDF جاهز (${sizeKb} KB)</span>
-                            </div>
-                        </div>
-                    `;
-                }
+            previewEl.innerHTML = '';
+            const file = input?.files?.[0];
+            if (!file) return;
+            const validation = window.App.Security.validateFile(file);
+            if (!validation.ok) {
+                input.value = '';
+                window.App.showToast(validation.error, 'error');
+                return;
             }
+
+            const sizeKb = (file.size / 1024).toFixed(0);
+            const previewUrl = validation.isImage
+                ? await window.App.Security.fileToStorableUrl(file, '')
+                : '';
+            if (validation.isImage && !previewUrl) {
+                input.value = '';
+                window.App.showToast('تعذر تجهيز معاينة الصورة. جرّب صورة أصغر أو بصيغة مدعومة.', 'error');
+                return;
+            }
+            previewEl.innerHTML = `
+                <div class="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-2.5 mt-2 animate-fade-in text-right">
+                    ${validation.isImage
+                        ? `<img src="${esc(window.App.Security.safeUrl(previewUrl, ''))}" alt="" class="w-10 h-10 object-cover rounded border border-slate-200 shrink-0">`
+                        : '<i class="fa-solid fa-file-pdf text-red-600 text-2xl shrink-0"></i>'}
+                    <div class="truncate leading-tight flex-1">
+                        <span class="font-bold text-[11px] text-slate-800 block truncate">${esc(file.name)}</span>
+                        <span class="text-[10px] text-emerald-700 font-mono"><i class="fa-solid fa-check text-[10px] ml-1"></i>${validation.isPdf ? 'مستند PDF' : 'جاهز للمعاينة'} (${sizeKb} KB)</span>
+                    </div>
+                </div>
+            `;
         },
 
         // فتح نافذة رفع أوراق المرحلة التالية (Modal بديل prompt)
-        showNextStageModal: function (appId, nextStageId, nextStageName, nextStagePrice) {
+        showNextStageModal: function (appId, nextStageId) {
+            const app = (window.App.Store.get('applications') || []).find(item => item.id === appId);
+            const competition = app && (window.App.Store.get('competitions') || []).find(item => item.id === app.competitionId);
+            const nextStage = competition && (competition.stages || []).find(stage => String(stage.id) === String(nextStageId));
+            if (!app || !nextStage) return;
             const modal = document.getElementById('clientNextStageModal');
             if (modal) {
-                document.getElementById('clientNextAppId').value = appId;
-                document.getElementById('clientNextStageId').value = nextStageId;
-                document.getElementById('clientNextStageTitle').textContent = nextStageName;
-                document.getElementById('clientNextStageFee').textContent = nextStagePrice + ' ج.م';
+                document.getElementById('clientNextAppId').value = safeId(appId);
+                document.getElementById('clientNextStageId').value = String(nextStage.id);
+                document.getElementById('clientNextStageTitle').textContent = nextStage.name;
+                document.getElementById('clientNextStageFee').textContent = nextStage.price + ' ج.م';
                 document.getElementById('clientNextFilePreview').innerHTML = '';
                 document.getElementById('clientNextReceiptPreview').innerHTML = '';
                 document.getElementById('clientNextStageFile').value = '';
@@ -267,171 +480,142 @@
             }
         },
 
-        saveNextStageUpload: function (e) {
+        saveNextStageUpload: async function (e) {
             e.preventDefault();
+            const submitButton = e.submitter || e.currentTarget.querySelector('button[type="submit"]');
+            if (submitButton?.disabled) return;
+            if (submitButton) submitButton.disabled = true;
             const appId = document.getElementById('clientNextAppId').value;
             const stageId = parseInt(document.getElementById('clientNextStageId').value) || 2;
             const method = document.getElementById('clientNextMethod').value;
             const fileInput = document.getElementById('clientNextStageFile');
             const receiptInput = document.getElementById('clientNextStageReceipt');
 
-            let attachments = [];
-            if (fileInput && fileInput.files && fileInput.files[0]) {
-                attachments.push({
-                    name: fileInput.files[0].name,
-                    url: URL.createObjectURL(fileInput.files[0]),
-                    uploadedAt: new Date().toLocaleDateString('ar-EG')
-                });
-            } else {
-                attachments.push({
-                    name: 'أوراق_المرحلة_المرفوعة.pdf',
-                    url: 'https://placehold.co/400x250/png?text=Next+Stage+Docs',
-                    uploadedAt: new Date().toLocaleDateString('ar-EG')
-                });
-            }
-
-            let proofUrl = 'https://placehold.co/300x500/png?text=Stage+Receipt';
-            if (receiptInput && receiptInput.files && receiptInput.files[0]) {
-                proofUrl = URL.createObjectURL(receiptInput.files[0]);
-            }
-
             try {
-                window.App.Store.clientSubmitNextStage(appId, stageId, method, attachments, proofUrl);
+                const uploadedAt = new Date().toLocaleDateString('ar-EG');
+                const attachments = [];
+                const documentFile = fileInput?.files?.[0];
+                if (documentFile) {
+                    const validation = window.App.Security.validateFile(documentFile);
+                    if (!validation.ok) throw new Error(validation.error);
+                    attachments.push({
+                        name: documentFile.name,
+                        url: await window.App.Security.fileToStorableUrl(documentFile, 'https://placehold.co/400x250/png?text=Next+Stage+Docs'),
+                        uploadedAt
+                    });
+                } else {
+                    attachments.push({ name: 'أوراق_المرحلة_المرفوعة.pdf', url: 'https://placehold.co/400x250/png?text=Next+Stage+Docs', uploadedAt });
+                }
+
+                const receiptFile = receiptInput?.files?.[0];
+                let proof = { url: 'https://placehold.co/300x500/png?text=Stage+Receipt', name: 'إيصال_تحويل_المرحلة_التالية.jpg' };
+                if (receiptFile) {
+                    const validation = window.App.Security.validateFile(receiptFile);
+                    if (!validation.ok) throw new Error(validation.error);
+                    proof = {
+                        name: receiptFile.name,
+                        url: await window.App.Security.fileToStorableUrl(receiptFile, proof.url)
+                    };
+                }
+
+                window.App.Store.clientSubmitNextStage(appId, stageId, method, attachments, proof);
                 window.App.showToast('تم رفع مستندات المرحلة التالية بنجاح، وستتم مراجعتها من قِبل المكتبة فوراً', 'success');
                 this.closeNextStageModal();
                 this.render();
             } catch (err) {
                 window.App.showToast(err.message, 'error');
+            } finally {
+                if (submitButton) submitButton.disabled = false;
             }
         },
 
         // رسم شاشة بوابة العميل
         render: function () {
+            this.syncLiveClient();
+
             const container = document.getElementById('view-client');
             if (!container) return;
 
-            // إذا لم يكن مسجل دخول للبوابة
-            if (!this.session) {
-                this.renderLoginView(container);
-                return;
-            }
-
-            // إذا كان مسجل دخول، نعرض لوحة الموبايل المتكاملة
             this.renderDashboardView(container);
         },
 
-        // 1. شاشة تسجيل الدخول السريع للعميل (FR-5.1 & UC-08)
-        renderLoginView: function (container) {
-            container.innerHTML = `
-                <div class="max-w-md mx-auto my-6 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                    
-                    <!-- رأس الدخول والشعار -->
-                    <div class="text-center pb-5 mb-5 border-b border-slate-100">
-                        <div class="w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center text-xl mx-auto mb-3">
-                            <i class="fa-solid fa-mobile-screen"></i>
-                        </div>
-                        <h2 class="text-base font-bold text-slate-900">بوابة خدمات طلاب مكتبة المتفوقين</h2>
-                        <p class="text-xs text-slate-500 mt-1">
-                            متابعة نتائج التقديمات، مواعيد الاختبارات، وطلب وتصميم السيرة الذاتية (CV).
-                        </p>
-                    </div>
-
-                    <!-- أزرار الدخول السريع للاختبار (Demo Fast Login) -->
-                    <div class="mb-5 p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                        <span class="text-[11px] font-bold text-slate-700 block">تجربة سريعة للعملاء المسجلين:</span>
-                        <div class="grid grid-cols-2 gap-2">
-                            <button onclick="window.App.Client.quickDemoLogin('29905151234567', '01098765432')"
-                                class="p-2 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg text-right transition">
-                                <span class="font-bold text-xs text-slate-900 block truncate">محمود عبد الرازق</span>
-                                <span class="text-[10px] text-amber-800 font-mono block">عليه: 50 ج.م</span>
-                            </button>
-
-                            <button onclick="window.App.Client.quickDemoLogin('30101011409876', '01155443322')"
-                                class="p-2 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg text-right transition">
-                                <span class="font-bold text-xs text-slate-900 block truncate">إبراهيم السيد</span>
-                                <span class="text-[10px] text-slate-400 font-mono block">خالص الحساب</span>
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- فورم الدخول بالرقم القومي والتليفون فقط (FR-5.1) -->
-                    <form onsubmit="window.App.Client.handleLogin(event)" class="space-y-3.5 text-xs">
-                        <div>
-                            <label class="block font-semibold text-slate-700 mb-1">الرقم القومي (14 رقم) *</label>
-                            <input type="text" id="clientLoginNatId" placeholder="2990XXXXXXXXXX" maxlength="14" required
-                                class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono focus:outline-none focus:border-slate-800 transition">
-                            <span class="text-[10px] text-slate-400 mt-0.5 block">الرقم المطبوع على بطاقة الرقم القومي</span>
-                        </div>
-
-                        <div>
-                            <label class="block font-semibold text-slate-700 mb-1">رقم التليفون / الواتساب *</label>
-                            <input type="tel" id="clientLoginPhone" placeholder="01XXXXXXXXX" required
-                                class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono focus:outline-none focus:border-slate-800 transition">
-                            <span class="text-[10px] text-slate-400 mt-0.5 block">يجب أن يطابق الرقم المسجل لفتح الملف</span>
-                        </div>
-
-                        <button type="submit" class="w-full bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-bold py-2.5 rounded-lg text-xs transition shadow-xs mt-2">
-                            تسجيل الدخول ومتابعة الطلبات
-                        </button>
-                    </form>
-
-                    <div class="mt-5 p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 leading-relaxed">
-                        <i class="fa-solid fa-lock text-slate-500 ml-1"></i>
-                        إذا كنت عميلاً جديداً، فقط اكتب رقمك القومي وتليفونك واضغط تسجيل، وسيتم فتح حساب جديد لك فورياً لتقديم أوراقك.
-                    </div>
-                </div>
-
-                <!-- صندوق ملاحظات حالات الاستخدام (UC-08) كمرجع للاختبار -->
-                <div class="max-w-md mx-auto mt-6 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
-                    <div class="font-bold text-slate-900 mb-1 flex items-center gap-2">
-                        <i class="fa-solid fa-clipboard-check text-slate-600"></i>
-                        <span>مرجع اختبار حالة الاستخدام (UC-08: بوابة العميل والمتابعة):</span>
-                    </div>
-                    <ul class="list-disc list-inside space-y-1 text-slate-600 text-[11px] mr-2">
-                        <li><strong>الدخول برقم البطاقة والتليفون فقط:</strong> لا حاجة لكلمات مرور معقدة للعميل؛ الدخول يطابق الرقمين معاً لحماية الخصوصية.</li>
-                        <li><strong>متابعة رسائل الموظف الحية:</strong> يرى العميل آخر تحديث كتبه موظف المكتبة فوراً (مثل إعلان ميعاد الاختبار).</li>
-                        <li><strong>التقديم وتصميم الـ CV:</strong> يمكن للعميل التقديم ورفع سكرين شوت التحويل دون زيارة المكتبة.</li>
-                    </ul>
-                </div>
-            `;
-        },
-
-        // 2. شاشة لوحة تحكم العميل (Mobile Dashboard)
+        // شاشة بوابة العميل للزائر والعميل المسجل
         renderDashboardView: function (container) {
             const session = this.session;
-            const apps = (window.App.Store.get('applications') || []).filter(a => 
-                (session.client && a.clientId === session.client.id) || 
-                (a.nationalId && a.nationalId === session.nationalId) ||
-                (a.phone && a.phone === session.phone)
+            const sessionEmail = (session?.email || '').toLowerCase().trim();
+            const sessionClientId = session?.clientId || session?.client?.id || null;
+            const apps = (window.App.Store.get('applications') || []).filter(app =>
+                (sessionClientId && app.clientId === sessionClientId) ||
+                (sessionEmail && (app.email || '').toLowerCase().trim() === sessionEmail)
             );
 
-            const cvOrders = (window.App.Store.get('cvOrders') || []).filter(o => 
-                o.phone === session.phone || (session.client && o.clientName === session.client.name)
+            const cvOrders = (window.App.Store.get('cvOrders') || []).filter(order =>
+                (sessionClientId && (order.clientId === sessionClientId || order.client?.id === sessionClientId)) ||
+                (sessionEmail && (order.email || '').toLowerCase().trim() === sessionEmail)
             );
 
             const settings = window.App.Store.get('settings') || {};
-            const client = session.client || { name: 'عميل جديد', phone: session.phone, nationalId: session.nationalId, totalDebt: 0 };
+            const client = session?.client || {
+                name: '',
+                email: sessionEmail,
+                phone: '',
+                totalDebt: 0
+            };
             const tab = this.activeTab;
 
             container.innerHTML = `
-                <div class="max-w-md mx-auto my-4 bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col min-h-[600px]">
-                    
-                    <!-- رأس الموبايل: ملف العميل وتسجيل الخروج -->
-                    <div class="bg-slate-900 text-white p-4 flex items-center justify-between">
+                <div class="w-full max-w-4xl mx-auto my-4 md:my-6 pb-24 md:pb-6 space-y-4">
+                    <div class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col min-h-[560px]">
+
+                    <!-- هيدر الكمبيوتر مع تبويبات بوابة العميل -->
+                    <header class="hidden md:flex bg-white border-b border-slate-200 px-5 py-3 items-center justify-between gap-4">
                         <div class="flex items-center gap-2.5">
-                            <div class="w-8 h-8 rounded-full bg-slate-800 text-slate-200 border border-slate-700 flex items-center justify-center font-bold text-xs">
+                            <div class="w-9 h-9 rounded-full bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center font-bold text-xs">
                                 <i class="fa-solid fa-user"></i>
                             </div>
-                            <div class="leading-tight">
-                                <h3 class="font-bold text-xs truncate max-w-[170px]">${client.name}</h3>
-                                <span class="text-[10px] text-slate-400 font-mono">${session.phone}</span>
+                            <div class="leading-tight min-w-0">
+                                ${session
+                                    ? `<h3 class="font-bold text-sm text-slate-900 truncate max-w-[180px]">${esc(client.name || 'مرحباً بك')}</h3><span class="text-[11px] text-slate-500 font-mono block truncate max-w-[220px]">${esc(session.email)}</span>`
+                                    : '<h3 class="font-bold text-sm text-slate-900">مرحباً بك في مكتبة المتفوقين</h3><span class="text-[11px] text-slate-500">قدّم طلبك وتابعه بسهولة</span>'}
                             </div>
                         </div>
 
-                        <button onclick="window.App.Client.logout()" class="p-1.5 text-slate-400 hover:text-white rounded transition text-xs" title="تسجيل الخروج">
-                            <i class="fa-solid fa-arrow-right-from-bracket"></i>
-                        </button>
-                    </div>
+                        <nav class="flex items-center gap-1" aria-label="تبويبات بوابة العميل">
+                            <button onclick="window.App.Client.setTab('my_apps')" class="px-3 py-2 rounded-lg text-xs font-semibold transition ${tab === 'my_apps' ? 'bg-blue-50 text-[#1E40AF]' : 'text-slate-600 hover:bg-slate-100'}">
+                                ${session ? `طلباتي (${apps.length + cvOrders.length})` : 'طلباتي'}
+                            </button>
+                            <button onclick="window.App.Client.setTab('new_app')" class="px-3 py-2 rounded-lg text-xs font-semibold transition ${tab === 'new_app' ? 'bg-blue-50 text-[#1E40AF]' : 'text-slate-600 hover:bg-slate-100'}">
+                                تقديم مسابقة
+                            </button>
+                            <button onclick="window.App.Client.setTab('new_cv')" class="px-3 py-2 rounded-lg text-xs font-semibold transition ${tab === 'new_cv' ? 'bg-blue-50 text-[#1E40AF]' : 'text-slate-600 hover:bg-slate-100'}">
+                                طلب CV
+                            </button>
+                            <button onclick="window.App.Client.setTab('contact')" class="px-3 py-2 rounded-lg text-xs font-semibold transition ${tab === 'contact' ? 'bg-blue-50 text-[#1E40AF]' : 'text-slate-600 hover:bg-slate-100'}">
+                                تواصل
+                            </button>
+                        </nav>
+
+                        ${session
+                            ? `<button onclick="window.App.Client.logout()" class="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-red-50 hover:text-red-700 transition" title="تسجيل الخروج"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>تسجيل الخروج</span></button>`
+                            : `<button onclick="window.App.Client.setTab('my_apps')" class="rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">دخول / طلباتي</button>`}
+                    </header>
+
+                    <!-- هيدر الموبايل -->
+                    <header class="flex md:hidden bg-slate-900 text-white p-4 items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-8 h-8 rounded-full bg-slate-800 text-slate-200 border border-slate-700 flex items-center justify-center font-bold text-xs shrink-0">
+                                <i class="fa-solid fa-user" aria-hidden="true"></i>
+                            </div>
+                            <div class="leading-tight min-w-0">
+                                ${session
+                                    ? `<h3 class="font-bold text-xs truncate max-w-[220px]">${esc(client.name || 'مرحباً بك')}</h3><span class="text-[10px] text-slate-400 font-mono block truncate max-w-[220px]">${esc(session.email)}</span>`
+                                    : '<h3 class="font-bold text-xs">مرحباً بك في مكتبة المتفوقين</h3>'}
+                            </div>
+                        </div>
+                        ${session
+                            ? `<button onclick="window.App.Client.logout()" class="w-10 h-10 flex items-center justify-center shrink-0 text-slate-300 hover:text-white rounded-lg transition" title="تسجيل الخروج" aria-label="تسجيل الخروج"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i></button>`
+                            : `<button onclick="window.App.Client.setTab('my_apps')" class="shrink-0 rounded-lg px-2.5 py-2 text-[10px] font-semibold text-slate-100 hover:bg-slate-800 transition">دخول / طلباتي</button>`}
+                    </header>
 
                     <!-- تنبيه المديونية إن وجدت (FR-5.3) -->
                     ${client.totalDebt > 0 ? `
@@ -440,39 +624,41 @@
                                 <i class="fa-solid fa-triangle-exclamation text-amber-700 text-xs"></i>
                                 <span>متبقي عليك للمكتبة:</span>
                             </span>
-                            <span class="font-mono font-bold text-sm text-amber-950">${client.totalDebt} ج.م</span>
+                            <span class="font-mono font-bold text-sm text-amber-950">${esc(client.totalDebt)} ج.م</span>
                         </div>
                     ` : ''}
 
-                    <!-- أزرار التبويبات العلوية بالموبايل -->
-                    <div class="flex items-center justify-around bg-slate-50 border-b border-slate-200 text-xs font-semibold p-1">
-                        <button onclick="window.App.Client.setTab('my_apps')" class="flex-1 py-2 text-center rounded-lg transition ${tab === 'my_apps' ? 'bg-[#1E40AF] text-white shadow-2xs font-bold' : 'text-slate-500 hover:text-slate-900'}">
-                            طلباتي (${apps.length + cvOrders.length})
-                        </button>
-                        <button onclick="window.App.Client.setTab('new_app')" class="flex-1 py-2 text-center rounded-lg transition ${tab === 'new_app' ? 'bg-[#1E40AF] text-white shadow-2xs font-bold' : 'text-slate-500 hover:text-slate-900'}">
-                            + تقديم مسابقة
-                        </button>
-                        <button onclick="window.App.Client.setTab('new_cv')" class="flex-1 py-2 text-center rounded-lg transition ${tab === 'new_cv' ? 'bg-[#1E40AF] text-white shadow-2xs font-bold' : 'text-slate-500 hover:text-slate-900'}">
-                            + طلب CV
-                        </button>
-                        <button onclick="window.App.Client.setTab('contact')" class="flex-1 py-2 text-center rounded-lg transition ${tab === 'contact' ? 'bg-[#1E40AF] text-white shadow-2xs font-bold' : 'text-slate-500 hover:text-slate-900'}">
-                            تواصل
-                        </button>
-                    </div>
-
                     <!-- محتوى التبويب المختار -->
-                    <div class="p-4 flex-1 overflow-y-auto space-y-4">
-                        ${tab === 'my_apps' ? this.renderMyAppsTab(apps, cvOrders) : ''}
+                    <div class="p-4 md:p-6 flex-1 space-y-4">
+                        ${tab === 'my_apps' ? (!session ? this.renderOtpLoginView() : this.renderMyAppsTab(apps, cvOrders)) : ''}
                         ${tab === 'new_app' ? this.renderNewAppTab() : ''}
                         ${tab === 'new_cv' ? this.renderNewCvTab(settings) : ''}
                         ${tab === 'contact' ? this.renderContactTab(settings) : ''}
                     </div>
 
-                </div>
+                    </div>
+
+                <!-- Bottom Navigation لبوابة العميل على الموبايل -->
+                <nav id="clientBottomNav" class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 px-1 pt-1 pb-[env(safe-area-inset-bottom)]" aria-label="تبويبات بوابة العميل">
+                    <div class="grid grid-cols-4 items-stretch">
+                        <button onclick="window.App.Client.setTab('my_apps')" class="min-h-14 flex flex-col items-center justify-center gap-1 px-1 text-[10px] font-semibold transition ${tab === 'my_apps' ? 'text-[#1E40AF]' : 'text-slate-500'}">
+                            <i class="fa-solid fa-folder-open text-base" aria-hidden="true"></i><span>طلباتي</span>
+                        </button>
+                        <button onclick="window.App.Client.setTab('new_app')" class="min-h-14 flex flex-col items-center justify-center gap-1 px-1 text-[10px] font-semibold transition ${tab === 'new_app' ? 'text-[#1E40AF]' : 'text-slate-500'}">
+                            <i class="fa-solid fa-file-circle-plus text-base" aria-hidden="true"></i><span>تقديم</span>
+                        </button>
+                        <button onclick="window.App.Client.setTab('new_cv')" class="min-h-14 flex flex-col items-center justify-center gap-1 px-1 text-[10px] font-semibold transition ${tab === 'new_cv' ? 'text-[#1E40AF]' : 'text-slate-500'}">
+                            <i class="fa-solid fa-file-lines text-base" aria-hidden="true"></i><span>طلب CV</span>
+                        </button>
+                        <button onclick="window.App.Client.setTab('contact')" class="min-h-14 flex flex-col items-center justify-center gap-1 px-1 text-[10px] font-semibold transition ${tab === 'contact' ? 'text-[#1E40AF]' : 'text-slate-500'}">
+                            <i class="fa-solid fa-comment-dots text-base" aria-hidden="true"></i><span>تواصل</span>
+                        </button>
+                    </div>
+                </nav>
 
                 <!-- Modal رفع أوراق المرحلة التالية (FR-5.3 & UC-08) -->
-                <div id="clientNextStageModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
-                    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl border border-slate-200 animate-scale-in text-right">
+                <div id="clientNextStageModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 hidden items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+                    <div class="bg-white rounded-2xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 shadow-xl border border-slate-200 animate-scale-in text-right">
                         <div class="flex items-center justify-between pb-3 border-b border-slate-100">
                             <div>
                                 <h3 class="font-bold text-sm text-slate-900">رفع أوراق المرحلة التالية</h3>
@@ -528,7 +714,7 @@
                 </div>
 
                 <!-- صندوق ملاحظات حالات الاستخدام (UC-08) كمرجع للاختبار -->
-                <div class="max-w-md mx-auto mt-4 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
+                <div class="w-full max-w-4xl mx-auto mt-4 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
                     <div class="font-bold text-slate-900 mb-1 flex items-center gap-2">
                         <i class="fa-solid fa-clipboard-check text-slate-600"></i>
                         <span>مرجع اختبار حالة الاستخدام (UC-08: بوابة العميل والمتابعة):</span>
@@ -539,6 +725,55 @@
                         <li><strong>التقديم أونلاين:</strong> ادخل على تبويب "+ تقديم مسابقة" وجرب التقديم بنفسك، وسينزل الطلب فوراً في شاشة الموظفين.</li>
                     </ul>
                 </div>
+                </div>
+            `;
+        },
+
+        renderOtpLoginView: function () {
+            return `
+                <section class="w-full max-w-xl mx-auto my-4 bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 shadow-sm">
+                    <div class="text-center mb-6">
+                        <div class="w-12 h-12 rounded-xl bg-blue-50 text-[#1E40AF] flex items-center justify-center text-xl mx-auto mb-3">
+                            <i class="fa-solid fa-envelope-circle-check" aria-hidden="true"></i>
+                        </div>
+                        <h2 class="text-lg font-bold text-slate-900">الدخول إلى طلباتي</h2>
+                        <p class="text-sm text-slate-500 mt-1">استخدم بريدك الإلكتروني لاستعراض طلباتك ومتابعتها.</p>
+                    </div>
+
+                    <form onsubmit="window.App.Client.requestClientOtp(event)" class="space-y-3">
+                        <div>
+                            <label for="clientOtpEmail" class="block font-semibold text-slate-700 mb-1">البريد الإلكتروني</label>
+                        <input type="email" id="clientOtpEmail" value="${esc(this.pendingOtpEmail)}" autocomplete="email" required placeholder="name@example.com"
+                                class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:bg-white focus:outline-none focus:border-[#1E40AF]">
+                        </div>
+                        <button type="submit" class="w-full bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-bold py-2.5 rounded-lg text-sm transition">
+                            إرسال كود التحقق (OTP)
+                        </button>
+                        <button type="button" onclick="window.App.Client.quickDemoOtp()" class="w-full text-slate-600 hover:text-[#1E40AF] py-2 text-xs font-semibold transition">
+                            تجربة سريعة: mahmoud@example.com
+                        </button>
+                    </form>
+
+                    ${this.pendingOtpCode ? `
+                        <div class="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-xl text-sm text-blue-950">
+                            <p class="font-semibold">محاكاة رسالة البريد الإلكتروني</p>
+                            <p class="mt-1">كود التحقق الخاص بك هو <strong class="font-mono text-lg tracking-widest">${esc(this.pendingOtpCode)}</strong></p>
+                            <button type="button" onclick="window.App.Client.copyOtpAndFill()" class="mt-3 rounded-lg bg-white border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-100 transition">
+                                نسخ وتعبئة الكود تلقائياً
+                            </button>
+                        </div>
+
+                        <form onsubmit="window.App.Client.verifyClientOtp(event)" class="mt-4 space-y-3">
+                            <div>
+                                <label for="clientOtpCode" class="block font-semibold text-slate-700 mb-1">كود التحقق المكوّن من 6 أرقام</label>
+                                <input type="text" id="clientOtpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required
+                                    class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-center text-lg font-mono tracking-[0.5em] focus:bg-white focus:outline-none focus:border-[#1E40AF]">
+                            </div>
+                            <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-lg text-sm transition">تأكيد الدخول</button>
+                            <button type="button" onclick="window.App.Client.changeOtpEmail()" class="w-full text-slate-500 hover:text-slate-800 py-2 text-xs font-semibold transition">تغيير الإيميل</button>
+                        </form>
+                    ` : ''}
+                </section>
             `;
         },
 
@@ -548,7 +783,7 @@
                 return `
                     <div class="text-center py-12 text-slate-400 text-xs">
                         <i class="fa-solid fa-folder-open text-slate-300 text-3xl mb-2 block"></i>
-                        لا توجد طلبات سابقة مسجلة بهذا الرقم القومي.<br>
+                        لا توجد طلبات سابقة مرتبطة بهذا البريد الإلكتروني.<br>
                         اضغط على <strong>"+ تقديم مسابقة"</strong> لبدء تقديم جديد.
                     </div>
                 `;
@@ -569,21 +804,21 @@
                             <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
                                 <div class="flex items-start justify-between gap-2 pb-2 border-b border-slate-200/80">
                                     <div>
-                                        <span class="font-mono text-[10px] text-slate-500 font-bold">#${app.id}</span>
-                                        <h4 class="font-bold text-slate-900 text-xs mt-0.5">${app.competitionTitle}</h4>
+                                        <span class="font-mono text-[10px] text-slate-500 font-bold">#${esc(app.id)}</span>
+                                        <h4 class="font-bold text-slate-900 text-xs mt-0.5">${esc(app.competitionTitle)}</h4>
                                     </div>
                                     <span class="px-2 py-0.5 rounded text-[10px] font-semibold border ${
                                         app.status === 'مكتمل' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
                                         app.status === 'قيد مراجعة الدفع' ? 'bg-amber-50 text-amber-800 border-amber-200' :
                                         'bg-blue-50 text-blue-800 border-blue-200'
                                     }">
-                                        ${app.status}
+                                        ${esc(app.status)}
                                     </span>
                                 </div>
 
                                 <div>
                                     <span class="text-[10px] text-slate-400 block">المرحلة الحالية:</span>
-                                    <span class="font-semibold text-slate-800">${app.currentStageName}</span>
+                                    <span class="font-semibold text-slate-800">${esc(app.currentStageName)}</span>
                                 </div>
 
                                 <!-- رسالة الموظف الأخيرة (FR-5.3 & UC-08) -->
@@ -593,15 +828,15 @@
                                         <span>آخر إشعار وتحديث من موظف المكتبة:</span>
                                     </span>
                                     <p class="text-slate-800 text-xs leading-relaxed font-medium">
-                                        "${app.lastMessage || 'طلبك قيد المتابعة من فريق المكتبة'}"
+                                        "${esc(app.lastMessage || 'طلبك قيد المتابعة من فريق المكتبة')}"
                                     </p>
                                 </div>
 
                                 <!-- الوضع المالي للطلب -->
                                 <div class="flex items-center justify-between text-[11px] pt-1">
-                                    <span class="text-slate-500">رسوم المرحلة: <strong class="font-mono text-slate-800">${app.stagePrice} ج.م</strong></span>
+                                    <span class="text-slate-500">رسوم المرحلة: <strong class="font-mono text-slate-800">${esc(app.stagePrice)} ج.م</strong></span>
                                     ${app.remainingDebt > 0 ? `
-                                        <span class="text-amber-800 font-bold font-mono">متبقي: ${app.remainingDebt} ج.م</span>
+                                        <span class="text-amber-800 font-bold font-mono">متبقي: ${esc(app.remainingDebt)} ج.م</span>
                                     ` : `
                                         <span class="text-emerald-700 font-medium flex items-center gap-1"><i class="fa-solid fa-check text-xs"></i><span>مسدد بالكامل</span></span>
                                     `}
@@ -610,10 +845,10 @@
                                 <!-- زر رفع أوراق المرحلة التالية إن كانت متاحة وتسمح الحالة -->
                                 ${canAdvance ? `
                                     <div class="pt-2 border-t border-slate-200/80">
-                                        <button onclick="window.App.Client.showNextStageModal('${app.id}', ${nextStage.id}, '${nextStage.name}', ${nextStage.price})"
+                                        <button onclick="window.App.Client.showNextStageModal('${safeId(app.id)}', '${safeId(nextStage.id)}')"
                                             class="w-full bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-semibold py-2 rounded text-xs transition flex items-center justify-center gap-1.5 shadow-xs">
                                             <i class="fa-solid fa-cloud-arrow-up text-[11px]"></i>
-                                            <span>رفع أوراق المرحلة التالية (${nextStage.name})</span>
+                                            <span>رفع أوراق المرحلة التالية (${esc(nextStage.name)})</span>
                                         </button>
                                     </div>
                                 ` : ''}
@@ -626,20 +861,20 @@
                         <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
                             <div class="flex items-center justify-between pb-2 border-b border-slate-200/80">
                                 <div>
-                                    <span class="font-mono text-[10px] text-slate-500 font-bold">#${cv.id}</span>
+                                    <span class="font-mono text-[10px] text-slate-500 font-bold">#${esc(cv.id)}</span>
                                     <h4 class="font-bold text-slate-900 text-xs">طلب سيرة ذاتية (${cv.lang === 'en' ? 'English' : 'عربي'})</h4>
                                 </div>
                                 <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-200 text-slate-700">
-                                    ${cv.status}
+                                    ${esc(cv.status)}
                                 </span>
                             </div>
                             <div class="text-[11px] text-slate-600">
-                                المسمى المستهدف: <strong class="text-slate-800">${cv.data?.title || 'عام'}</strong>
+                                المسمى المستهدف: <strong class="text-slate-800">${esc(cv.data?.title || 'عام')}</strong>
                             </div>
                             <div class="flex items-center justify-between text-[11px] font-mono">
-                                <span>السعر: ${cv.totalPrice} ج.م</span>
+                                <span>السعر: ${esc(cv.totalPrice)} ج.م</span>
                                 ${cv.remainingDebt > 0 ? `
-                                    <span class="text-amber-800 font-bold">باقي عند الاستلام: ${cv.remainingDebt} ج.م</span>
+                                    <span class="text-amber-800 font-bold">باقي عند الاستلام: ${esc(cv.remainingDebt)} ج.م</span>
                                 ` : `
                                     <span class="text-emerald-700 font-medium">خالص الرسوم</span>
                                 `}
@@ -662,15 +897,28 @@
                         <label class="block font-semibold text-slate-700 mb-1">اختر المسابقة المفتوحة *</label>
                         <select id="portalCompSelect" class="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold focus:outline-none focus:border-slate-800">
                             ${comps.map(c => `
-                                <option value="${c.id}">${c.title} (${c.category}) - ${c.stages[0]?.price || 100} ج.م</option>
+                                <option value="${esc(safeId(c.id))}">${esc(c.title)} (${esc(c.category)}) - ${esc(c.stages[0]?.price || 100)} ج.م</option>
                             `).join('')}
                         </select>
                     </div>
 
                     <div>
-                        <label class="block font-semibold text-slate-700 mb-1">الاسم الكامل (ثلاثي أو رباعي) *</label>
-                        <input type="text" id="portalClientName" value="${this.session.client?.name || ''}" placeholder="أدخل اسمك كما في بطاقة الرقم القومي" required
+                        <label class="block font-semibold text-slate-700 mb-1">الاسم الكامل *</label>
+                        <input type="text" id="portalClientName" value="${esc(this.session?.client?.name || '')}" placeholder="أدخل اسمك الكامل" required
                             class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:bg-white focus:outline-none focus:border-slate-800">
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                            <label for="portalClientEmail" class="block font-semibold text-slate-700 mb-1">البريد الإلكتروني *</label>
+                            <input type="email" id="portalClientEmail" value="${esc(this.session?.email || this.session?.client?.email || '')}" autocomplete="email" required
+                                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:bg-white focus:outline-none focus:border-slate-800">
+                        </div>
+                        <div>
+                            <label for="portalClientPhone" class="block font-semibold text-slate-700 mb-1">رقم التليفون / واتساب *</label>
+                            <input type="tel" id="portalClientPhone" value="${esc(this.session?.client?.phone || '')}" autocomplete="tel" required
+                                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:bg-white focus:outline-none focus:border-slate-800">
+                        </div>
                     </div>
 
                     <!-- إرشادات الأوراق وحسابات التحويل -->
@@ -681,7 +929,7 @@
                                 <input type="radio" name="portalPaymentType" value="تحويل إلكتروني" checked class="text-slate-900">
                                 <div>
                                     <span class="font-bold text-slate-900 block">تحويل إلكتروني (فودافون كاش / إنستا باي)</span>
-                                    <span class="text-[10px] text-slate-500 font-mono">كاش: ${settings.vodafoneCashNumber || '01012345678'} | إنستا: ${settings.instaPayAddress || 'library@instapay'}</span>
+                                    <span class="text-[10px] text-slate-500 font-mono">كاش: ${esc(settings.vodafoneCashNumber || '01012345678')} | إنستا: ${esc(settings.instaPayAddress || 'library@instapay')}</span>
                                 </div>
                             </label>
 
@@ -715,7 +963,7 @@
                     </div>
 
                     <!-- حساب الموقع الحكومي (اختياري) -->
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                             <label class="block text-[10px] text-slate-500 mb-0.5">إيميل الحساب القديم (إن وجد)</label>
                             <input type="text" id="portalGovEmail" placeholder="اختياري" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-300 rounded text-[11px] font-mono">
@@ -742,11 +990,24 @@
                 <form onsubmit="window.App.Client.handleSubmitCvOrder(event)" class="space-y-3 text-xs animate-fade-in">
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1">اسمك بالكامل (كما يظهر بالـ CV) *</label>
-                        <input type="text" id="portalCvName" value="${this.session.client?.name || ''}" required
+                        <input type="text" id="portalCvName" value="${esc(this.session?.client?.name || '')}" required
                             class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:bg-white focus:outline-none focus:border-slate-800">
                     </div>
 
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                            <label for="portalCvEmail" class="block font-semibold text-slate-700 mb-1">البريد الإلكتروني *</label>
+                            <input type="email" id="portalCvEmail" value="${esc(this.session?.email || this.session?.client?.email || '')}" autocomplete="email" required
+                                class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:bg-white focus:outline-none focus:border-slate-800">
+                        </div>
+                        <div>
+                            <label for="portalCvPhone" class="block font-semibold text-slate-700 mb-1">رقم التليفون / واتساب *</label>
+                            <input type="tel" id="portalCvPhone" value="${esc(this.session?.client?.phone || '')}" autocomplete="tel" required
+                                class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:bg-white focus:outline-none focus:border-slate-800">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                             <label class="block font-semibold text-slate-700 mb-1">لغة السيرة الذاتية</label>
                             <select id="portalCvLang" class="w-full p-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs">
@@ -785,11 +1046,11 @@
                     <!-- تفاصيل السداد والعربون -->
                     <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-[11px]">
                         <div class="flex items-center justify-between font-bold text-slate-900">
-                            <span>تكلفة الـ CV: ${cvPrice} ج.م</span>
-                            <span class="text-emerald-800">العربون المطلوب: ${deposit} ج.م</span>
+                            <span>تكلفة الـ CV: ${esc(cvPrice)} ج.م</span>
+                            <span class="text-emerald-800">العربون المطلوب: ${esc(deposit)} ج.م</span>
                         </div>
                         <p class="text-slate-500 text-[10px] leading-tight">
-                            يرجى تحويل مبلغ العربون (${deposit} ج.م) على فودافون كاش: <span class="font-mono font-bold text-slate-800">${settings.vodafoneCashNumber || '01012345678'}</span>
+                            يرجى تحويل مبلغ العربون (${esc(deposit)} ج.م) على فودافون كاش: <span class="font-mono font-bold text-slate-800">${esc(settings.vodafoneCashNumber || '01012345678')}</span>
                         </p>
                     </div>
 
@@ -804,6 +1065,7 @@
         renderContactTab: function (settings) {
             const libraryPhone = settings.phone || '01099887766';
             const cleanPhone = libraryPhone.replace(/[^0-9]/g, '');
+            const safeTel = cleanPhone ? `tel:${cleanPhone}` : '#';
             const waNumber = cleanPhone.startsWith('0') ? '2' + cleanPhone : cleanPhone;
 
             return `
@@ -813,24 +1075,24 @@
                             <i class="fa-solid fa-map-pin text-slate-600"></i>
                             <div>
                                 <h4 class="font-bold text-slate-900">مقر مكتبة المتفوقين</h4>
-                                <span class="text-[11px] text-slate-500">${settings.address || 'بجوار مجمع الكليات - شارع الجامعة - مصر'}</span>
+                                <span class="text-[11px] text-slate-500">${esc(settings.address || 'بجوار مجمع الكليات - شارع الجامعة - مصر')}</span>
                             </div>
                         </div>
 
                         <div class="space-y-2">
                             <span class="text-[11px] font-bold text-slate-800 block">قنوات التواصل السريعة:</span>
                             
-                            <a href="https://wa.me/${waNumber}?text=${encodeURIComponent(`مرحباً مكتبة المتفوقين، أنا العميل (${this.session.client?.name || 'طالب خدمة'}) وأستفسر بخصوص التقديمات.`)}"
+                            <a href="${esc(window.App.Security.safeUrl(`https://wa.me/${waNumber}?text=${encodeURIComponent(`مرحباً مكتبة المتفوقين، أنا العميل (${this.session?.client?.name || 'طالب خدمة'}) وأستفسر بخصوص التقديمات.`)}`, '#'))}"
                                 target="_blank"
                                 class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2.5 px-3 rounded-lg text-xs transition flex items-center justify-center gap-2 shadow-xs">
                                 <i class="fa-brands fa-whatsapp text-sm"></i>
                                 <span>محادثة واتساب مباشرة مع الموظف</span>
                             </a>
 
-                            <a href="tel:${libraryPhone}"
+                            <a href="${esc(safeTel)}"
                                 class="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold py-2 px-3 rounded-lg text-xs transition flex items-center justify-center gap-2 border border-slate-200">
                                 <i class="fa-solid fa-phone text-xs"></i>
-                                <span>اتصال هاتفي (${libraryPhone})</span>
+                                <span>اتصال هاتفي (${esc(libraryPhone)})</span>
                             </a>
                         </div>
                     </div>

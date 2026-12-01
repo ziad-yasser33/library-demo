@@ -5,6 +5,7 @@
 
 (function () {
     const STORAGE_KEY = 'library_demo_db_v1';
+    const BACKUP_STORAGE_KEY = 'library_demo_db_v1_backup';
 
     // البيانات الافتراضية الأولية (Realistic Egyptian Mock Data)
     const initialData = {
@@ -74,6 +75,7 @@
             {
                 id: 'cl_1',
                 name: 'محمود عبد الرازق حسن',
+                email: 'mahmoud@example.com',
                 nationalId: '29905151234567',
                 phone: '01098765432',
                 govUsername: 'mahmoud.razek@gmail.com',
@@ -86,6 +88,7 @@
             {
                 id: 'cl_2',
                 name: 'إبراهيم السيد محمد',
+                email: 'ebrahim@example.com',
                 nationalId: '30101011409876',
                 phone: '01155443322',
                 govUsername: 'ebrahim.sayed@gmail.com',
@@ -101,6 +104,7 @@
                 id: 'APP-2026-01',
                 clientId: 'cl_1',
                 clientName: 'محمود عبد الرازق حسن',
+                email: 'mahmoud@example.com',
                 nationalId: '29905151234567',
                 phone: '01098765432',
                 competitionId: 'comp_1',
@@ -144,6 +148,7 @@
             {
                 id: 'CV-101',
                 clientName: 'طارق حسام الدين علي',
+                email: 'tarek@example.com',
                 phone: '01224466880',
                 lang: 'en',
                 status: 'قيد المراجعة', // 'قيد المراجعة', 'جاري التنفيذ', 'جاهز للاستلام', 'تم التسليم'
@@ -187,24 +192,272 @@
     // كائن إدارة البيانات (Store)
     window.App = window.App || {};
 
+    const Security = {
+        escapeHtml: function (value) {
+            return String(value == null ? '' : value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        },
+
+        safeIdentifier: function (value) {
+            const identifier = String(value == null ? '' : value);
+            return /^[A-Za-z0-9_-]+$/.test(identifier) ? identifier : '';
+        },
+
+        safeUrl: function (url, fallback = '') {
+            const isSafe = value => {
+                const candidate = String(value == null ? '' : value).trim();
+                if (!candidate || /[\u0000-\u001f\u007f]/.test(candidate)) return false;
+                if (/^https?:\/\//i.test(candidate)) return true;
+                if (/^data:image\/(?:jpeg|jpg|png|webp|gif|avif|bmp);/i.test(candidate)) return true;
+                if (/^(?:javascript|vbscript|data|blob):/i.test(candidate)) return false;
+                if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) return false;
+                if (/^(?:\/\/|\\\\)/.test(candidate) || candidate.includes('\\')) return false;
+                return true;
+            };
+
+            const candidate = String(url == null ? '' : url).trim();
+            if (isSafe(candidate)) return candidate;
+            const safeFallback = String(fallback == null ? '' : fallback).trim();
+            return isSafe(safeFallback) ? safeFallback : '';
+        },
+
+        validateFile: function (file, { maxBytes = 5 * 1024 * 1024, allowPdf = true } = {}) {
+            if (!file) return { ok: false, error: 'اختر ملفاً أولاً', isImage: false, isPdf: false };
+            const isImage = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(String(file.type || '').toLowerCase());
+            const isPdf = allowPdf && String(file.type || '').toLowerCase() === 'application/pdf';
+            if (!isImage && !isPdf) {
+                return { ok: false, error: 'نوع الملف غير مدعوم. ارفع صورة JPG أو PNG أو WEBP أو GIF أو ملف PDF', isImage: false, isPdf: false };
+            }
+            if (!Number.isFinite(Number(file.size)) || Number(file.size) <= 0 || Number(file.size) > maxBytes) {
+                return { ok: false, error: `حجم الملف يجب ألا يتجاوز ${(maxBytes / (1024 * 1024)).toFixed(0)} ميجابايت`, isImage, isPdf };
+            }
+            return { ok: true, error: '', isImage, isPdf };
+        },
+
+        fileToStorableUrl: function (file, fallbackUrl = '') {
+            const fallback = this.safeUrl(fallbackUrl, '');
+            const validation = this.validateFile(file);
+            if (!validation.ok || validation.isPdf) return Promise.resolve(fallback);
+
+            return new Promise(resolve => {
+                try {
+                    const reader = new FileReader();
+                    reader.onerror = () => resolve(fallback);
+                    reader.onload = () => {
+                        try {
+                            const image = new Image();
+                            image.onerror = () => resolve(fallback);
+                            image.onload = () => {
+                                try {
+                                    const encode = (maxWidth, quality) => {
+                                        const scale = Math.min(1, maxWidth / image.naturalWidth);
+                                        const canvas = document.createElement('canvas');
+                                        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+                                        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+                                        const context = canvas.getContext('2d');
+                                        if (!context) return '';
+                                        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                                        return canvas.toDataURL('image/jpeg', quality);
+                                    };
+
+                                    let dataUrl = encode(800, 0.72);
+                                    if (dataUrl && dataUrl.length > 220 * 1024) dataUrl = encode(500, 0.55);
+                                    resolve(dataUrl && dataUrl.length <= 220 * 1024
+                                        ? this.safeUrl(dataUrl, fallback)
+                                        : fallback);
+                                } catch (error) {
+                                    resolve(fallback);
+                                }
+                            };
+                            image.src = String(reader.result || '');
+                        } catch (error) {
+                            resolve(fallback);
+                        }
+                    };
+                    reader.readAsDataURL(file);
+                } catch (error) {
+                    resolve(fallback);
+                }
+            });
+        }
+    };
+
+    window.App.Security = Security;
+
+    const Search = {
+        normalize: function (text) {
+            const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+            const persianDigits = '۰۱۲۳۴۵۶۷۸۹';
+
+            return String(text == null ? '' : text)
+                .replace(/[٠-٩۰-۹]/g, digit => {
+                    const index = arabicDigits.indexOf(digit);
+                    return String(index >= 0 ? index : persianDigits.indexOf(digit));
+                })
+                .toLowerCase()
+                .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+                .replace(/[أإآٱ]/g, 'ا')
+                .replace(/ة/g, 'ه')
+                .replace(/ى/g, 'ي')
+                .replace(/ؤ/g, 'و')
+                .replace(/ئ/g, 'ي')
+                .replace(/\s+/g, ' ')
+                .trim();
+        },
+
+        levenshtein: function (a, b) {
+            const left = String(a || '');
+            const right = String(b || '');
+            if (left === right) return 0;
+            if (!left.length) return right.length;
+            if (!right.length) return left.length;
+
+            let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+            for (let leftIndex = 1; leftIndex <= left.length; leftIndex++) {
+                const current = [leftIndex];
+                for (let rightIndex = 1; rightIndex <= right.length; rightIndex++) {
+                    const substitutionCost = left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1;
+                    current[rightIndex] = Math.min(
+                        current[rightIndex - 1] + 1,
+                        previous[rightIndex] + 1,
+                        previous[rightIndex - 1] + substitutionCost
+                    );
+                }
+                previous = current;
+            }
+            return previous[right.length];
+        },
+
+        scoreMatch: function (query, fields) {
+            const normalizedQuery = this.normalize(query);
+            if (!normalizedQuery) return 1;
+
+            const tokens = normalizedQuery.split(' ').filter(Boolean);
+            const normalizedFields = (Array.isArray(fields) ? fields : [fields])
+                .map(field => this.normalize(field))
+                .filter(Boolean);
+            if (!normalizedFields.length) return 0;
+
+            let totalScore = 0;
+            for (const token of tokens) {
+                let bestScore = 0;
+                normalizedFields.forEach((field, fieldIndex) => {
+                    if (field === normalizedQuery) {
+                        bestScore = Math.max(bestScore, fieldIndex < 2 ? 1200 : 950);
+                        return;
+                    }
+                    if (field === token) {
+                        bestScore = Math.max(bestScore, fieldIndex < 2 ? 1100 : 800);
+                        return;
+                    }
+                    if (field.startsWith(token)) {
+                        bestScore = Math.max(bestScore, 700);
+                        return;
+                    }
+
+                    const words = field.split(' ').filter(Boolean);
+                    if (words.some(word => word.startsWith(token))) {
+                        bestScore = Math.max(bestScore, 650);
+                        return;
+                    }
+                    if (field.includes(token)) {
+                        bestScore = Math.max(bestScore, 450);
+                        return;
+                    }
+                    if (field.replace(/\s/g, '').includes(token.replace(/\s/g, ''))) {
+                        bestScore = Math.max(bestScore, 425);
+                        return;
+                    }
+
+                    const maxDistance = token.length >= 7 ? 2 : (token.length >= 4 ? 1 : 0);
+                    if (maxDistance && words.some(word => this.levenshtein(token, word) <= maxDistance)) {
+                        bestScore = Math.max(bestScore, 200);
+                    }
+                });
+
+                if (!bestScore) return 0;
+                totalScore += bestScore;
+            }
+            return totalScore;
+        },
+
+        filterAndSort: function (items, query, getFieldsFn) {
+            const list = Array.isArray(items) ? items : [];
+            if (!this.normalize(query)) return list;
+
+            return list.map((item, index) => ({
+                item,
+                index,
+                score: this.scoreMatch(query, typeof getFieldsFn === 'function' ? getFieldsFn(item) : [])
+            }))
+                .filter(result => result.score > 0)
+                .sort((a, b) => b.score - a.score || a.index - b.index)
+                .map(result => result.item);
+        }
+    };
+
+    window.App.Search = Search;
+
     const Store = {
         data: null,
         listeners: [],
+        clientOtps: {},
+
+        assertValidNumber: function (value, { min = 0, max = 1000000, label = 'القيمة' } = {}) {
+            const number = Number(value);
+            if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '') || !Number.isFinite(number) || number < min || number > max) {
+                throw new Error(`${label} يجب أن تكون بين ${min} و${max}`);
+            }
+            return number;
+        },
 
         init: function () {
             const raw = localStorage.getItem(STORAGE_KEY);
             if (raw) {
                 try {
                     this.data = JSON.parse(raw);
+                    if (!this.data || typeof this.data !== 'object' || Array.isArray(this.data)) {
+                        throw new Error('بيانات التخزين الأساسية غير صالحة');
+                    }
                     // التحقق من اكتمال الجداول
                     for (let key in initialData) {
                         if (!(key in this.data)) {
                             this.data[key] = initialData[key];
                         }
                     }
+
+                    // Backfill email addresses for seeded demo records already saved in localStorage.
+                    let seededEmailsUpdated = false;
+                    ['clients', 'applications', 'cvOrders'].forEach(tableName => {
+                        const currentRecords = this.data[tableName] || [];
+                        const seedRecords = initialData[tableName] || [];
+                        currentRecords.forEach(record => {
+                            const seedRecord = seedRecords.find(seed => seed.id === record.id);
+                            if (seedRecord && seedRecord.email && !record.email) {
+                                record.email = seedRecord.email;
+                                seededEmailsUpdated = true;
+                            }
+                        });
+                    });
+                    if (seededEmailsUpdated) this.save();
                 } catch (e) {
                     console.error('فشل قراءة البيانات من localStorage، جاري استعادة البيانات الافتراضية:', e);
-                    this.data = JSON.parse(JSON.stringify(initialData));
+                    const backupRaw = localStorage.getItem(BACKUP_STORAGE_KEY);
+                    try {
+                        const backupData = backupRaw ? JSON.parse(backupRaw) : null;
+                        this.data = backupData && typeof backupData === 'object' && !Array.isArray(backupData)
+                            ? backupData
+                            : JSON.parse(JSON.stringify(initialData));
+                    } catch (backupError) {
+                        this.data = JSON.parse(JSON.stringify(initialData));
+                    }
+                    for (const key in initialData) {
+                        if (!(key in this.data)) this.data[key] = JSON.parse(JSON.stringify(initialData[key]));
+                    }
                     this.save();
                 }
             } else {
@@ -215,7 +468,13 @@
 
         save: function () {
             try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+                const serialized = JSON.stringify(this.data);
+                localStorage.setItem(STORAGE_KEY, serialized);
+                try {
+                    localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
+                } catch (backupError) {
+                    console.warn('تعذر حفظ النسخة الاحتياطية من البيانات:', backupError);
+                }
                 this.notify();
             } catch (e) {
                 console.error('فشل حفظ البيانات:', e);
@@ -224,6 +483,7 @@
 
         reset: function () {
             this.data = JSON.parse(JSON.stringify(initialData));
+            localStorage.removeItem(BACKUP_STORAGE_KEY);
             this.save();
             this.logAudit('إعادة ضبط البيانات', 'تمت استعادة كافة البيانات التجريبية الافتراضية');
             return true;
@@ -284,6 +544,7 @@
             const currentUser = this.data.currentUser;
             if (!currentUser) throw new Error('لا يوجد مستخدم مسجل للدخول');
             if (this.data.currentShift) throw new Error('توجد وردية مفتوحة بالفعل');
+            const validatedStartFloat = this.assertValidNumber(startFloat, { label: 'عهدة بداية الوردية' });
 
             const now = new Date();
             const timeStr = now.toLocaleDateString('ar-EG') + ' ' + now.toLocaleTimeString('ar-EG');
@@ -296,13 +557,13 @@
                 employeeName: currentUser.name,
                 openedAt: timeStr,
                 closedAt: null,
-                startFloat: parseFloat(startFloat) || 0,
+                startFloat: validatedStartFloat,
                 cashSales: 0,
                 applicationsCash: 0,
                 fawryRemittanceTotal: 0,
                 expensesTotal: 0,
                 walletsTotal: 0,
-                expectedCash: parseFloat(startFloat) || 0,
+                expectedCash: validatedStartFloat,
                 actualCash: null,
                 variance: 0,
                 status: 'open'
@@ -321,6 +582,40 @@
             if (!currentUser) throw new Error('يجب تسجيل الدخول أولاً');
             if (!currentShift || currentShift.status !== 'open') throw new Error('لا توجد وردية مفتوحة');
 
+            const items = Array.isArray(saleData?.items) ? saleData.items : [];
+            if (items.length === 0) throw new Error('لا يمكن تسجيل فاتورة بدون أصناف');
+            const validatedItems = items.map(item => {
+                const qty = this.assertValidNumber(item.qty, { min: 1, max: 10000, label: 'الكمية' });
+                if (!Number.isInteger(qty)) throw new Error('يجب أن تكون الكمية عدداً صحيحاً بين 1 و10000');
+                const unitPrice = this.assertValidNumber(item.unitPrice, { label: 'سعر الوحدة' });
+                const lineTotal = this.assertValidNumber(item.total, { label: 'إجمالي الصنف' });
+                const product = this.data.products.find(entry => entry.id === item.id);
+                if (!product) throw new Error('أحد الأصناف لم يعد موجوداً في المخزن');
+                if (!product.isService && Math.abs(lineTotal - qty * unitPrice) > 0.001) {
+                    throw new Error('إجمالي الصنف لا يطابق الكمية مضروبة في سعر الوحدة');
+                }
+                if (!product.isService && qty > (Number(product.stock) || 0)) {
+                    throw new Error(`المخزون غير كافٍ للصنف ${product.name}`);
+                }
+                return { item, product, qty, unitPrice, lineTotal };
+            });
+            const subtotal = validatedItems.reduce((sum, entry) => sum + entry.lineTotal, 0);
+            this.assertValidNumber(subtotal, { label: 'الإجمالي قبل الخصم' });
+            const discount = this.assertValidNumber(saleData.discount, { max: subtotal, label: 'الخصم' });
+            const total = subtotal - discount;
+            const submittedTotal = this.assertValidNumber(saleData.total, { label: 'إجمالي الفاتورة' });
+            if (Math.abs(submittedTotal - total) > 0.001) throw new Error('إجمالي الفاتورة لا يطابق مجموع الأصناف بعد الخصم');
+            const paidAmount = this.assertValidNumber(saleData.paidAmount, { max: total, label: 'المبلغ المدفوع' });
+            const remainingDebt = Math.max(0, total - paidAmount);
+            const saleItems = validatedItems.map(({ item, product, qty, unitPrice, lineTotal }) => ({
+                id: item.id,
+                name: item.name,
+                qty,
+                unitPrice,
+                total: lineTotal,
+                isService: !!product.isService
+            }));
+
             const now = new Date();
             const timeStr = now.toLocaleDateString('ar-EG') + ' ' + now.toLocaleTimeString('ar-EG');
             const saleId = 'INV-' + Date.now().toString().slice(-6);
@@ -330,24 +625,21 @@
                 shiftId: currentShift.id,
                 cashierId: currentUser.id,
                 cashierName: currentUser.name,
-                items: saleData.items || [],
-                subtotal: parseFloat(saleData.subtotal) || 0,
-                discount: parseFloat(saleData.discount) || 0,
-                total: parseFloat(saleData.total) || 0,
+                items: saleItems,
+                subtotal,
+                discount,
+                total,
                 paymentMethod: saleData.paymentMethod || 'كاش',
-                paidAmount: parseFloat(saleData.paidAmount) || 0,
-                remainingDebt: parseFloat(saleData.remainingDebt) || 0,
+                paidAmount,
+                remainingDebt,
                 clientId: saleData.clientId || null,
                 clientName: saleData.clientName || null,
                 timestamp: timeStr
             };
 
             // 1. خصم كمية الأدوات المكتبية من المخزن (تجاهل خدمات التصوير والطباعة الورقية - FR-1.3)
-            sale.items.forEach(cartItem => {
-                const prod = this.data.products.find(p => p.id === cartItem.id);
-                if (prod && !prod.isService) {
-                    prod.stock = Math.max(0, (prod.stock || 0) - (cartItem.qty || 1));
-                }
+            validatedItems.forEach(({ product, qty }) => {
+                if (!product.isService) product.stock -= qty;
             });
 
             // 2. تحديث حسابات الوردية الحالية
@@ -387,10 +679,16 @@
         },
 
         // إنشاء عميل سريع من شاشة البيع
-        createQuickClient: function (name, phone, nationalId) {
+        createQuickClient: function (name, phone, nationalId, email) {
+            const normalizedEmail = (email || '').toLowerCase().trim();
+            if (normalizedEmail) {
+                return this.upsertClientByEmail({ email: normalizedEmail, name, phone, nationalId });
+            }
+
             const newClient = {
                 id: 'cl_' + Date.now().toString().slice(-5),
                 name: name.trim(),
+                email: '',
                 phone: (phone || '').trim(),
                 nationalId: (nationalId || '').trim(),
                 govUsername: '',
@@ -407,31 +705,138 @@
             return newClient;
         },
 
+        upsertClientByEmail: function ({ email, name, phone, nationalId } = {}) {
+            const normalizedEmail = (email || '').toLowerCase().trim();
+            if (!normalizedEmail) throw new Error('البريد الإلكتروني مطلوب');
+
+            const clients = this.data.clients || (this.data.clients = []);
+            let client = clients.find(item => (item.email || '').toLowerCase().trim() === normalizedEmail);
+            if (client) {
+                let changed = false;
+                const incoming = {
+                    name: (name || '').trim(),
+                    phone: (phone || '').trim(),
+                    nationalId: (nationalId || '').trim()
+                };
+                Object.keys(incoming).forEach(key => {
+                    if (!client[key] && incoming[key]) {
+                        client[key] = incoming[key];
+                        changed = true;
+                    }
+                });
+                if (changed) {
+                    this.logAudit('تحديث ملف عميل بالبريد', `تم استكمال بيانات ملف العميل ${client.name || normalizedEmail}`);
+                    this.save();
+                }
+                return client;
+            }
+
+            client = {
+                id: 'cl_' + Date.now().toString().slice(-5) + Math.floor(Math.random() * 10),
+                name: (name || '').trim() || 'عميل جديد',
+                email: normalizedEmail,
+                phone: (phone || '').trim(),
+                nationalId: (nationalId || '').trim(),
+                govUsername: '',
+                govPasswordEncrypted: '',
+                hasTrustCard: false,
+                trustCardNote: '',
+                totalDebt: 0,
+                createdAt: new Date().toLocaleDateString('ar-EG')
+            };
+
+            clients.push(client);
+            this.logAudit('إضافة عميل بالبريد', `تم إنشاء ملف عميل جديد: ${client.name} (${normalizedEmail})`);
+            this.save();
+            return client;
+        },
+
+        requestClientOtp: function (email) {
+            const normalizedEmail = (email || '').toLowerCase().trim();
+            const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailPattern.test(normalizedEmail)) {
+                return { success: false, error: 'يرجى إدخال بريد إلكتروني صحيح' };
+            }
+
+            this.clientOtps = {};
+            const code = String(Math.floor(Math.random() * 1000000)).padStart(6, '0');
+            this.clientOtps[normalizedEmail] = {
+                code,
+                expiresAt: Date.now() + 5 * 60 * 1000,
+                attempts: 0
+            };
+
+            return { success: true, email: normalizedEmail, code };
+        },
+
+        verifyClientOtp: function (email, code) {
+            const normalizedEmail = (email || '').toLowerCase().trim();
+            const normalizedCode = (code || '').trim();
+            const pendingOtp = this.clientOtps[normalizedEmail];
+
+            if (!pendingOtp || pendingOtp.expiresAt <= Date.now()) {
+                delete this.clientOtps[normalizedEmail];
+                return { success: false, error: 'انتهت صلاحية كود التحقق أو لم يتم إرساله. اطلب كوداً جديداً.' };
+            }
+            if (pendingOtp.code !== normalizedCode) {
+                pendingOtp.attempts += 1;
+                if (pendingOtp.attempts >= 5) {
+                    delete this.clientOtps[normalizedEmail];
+                    return {
+                        success: false,
+                        locked: true,
+                        error: 'تم تجاوز الحد الأقصى للمحاولات (5 محاولات). يرجى طلب كود تحقق جديد.'
+                    };
+                }
+                return { success: false, error: 'كود التحقق غير صحيح' };
+            }
+
+            delete this.clientOtps[normalizedEmail];
+            const client = (this.data.clients || []).find(item => (item.email || '').toLowerCase().trim() === normalizedEmail) || null;
+            return {
+                success: true,
+                email: normalizedEmail,
+                client,
+                clientId: client ? client.id : null,
+                isNew: !client
+            };
+        },
+
         // إنشاء طلب تقديم جديد (FR-2.1, FR-2.3, UC-03)
         createApplication: function (appData) {
             const currentUser = this.data.currentUser;
             const currentShift = this.data.currentShift;
+
+            const stagePrice = this.assertValidNumber(appData.stagePrice, { label: 'سعر المرحلة' });
+            const paidAmount = this.assertValidNumber(appData.paidAmount, { max: stagePrice, label: 'المبلغ المدفوع' });
 
             const now = new Date();
             const timeStr = now.toLocaleDateString('ar-EG') + ' ' + now.toLocaleTimeString('ar-EG');
             const appId = 'APP-' + new Date().getFullYear() + '-' + Math.floor(100 + Math.random() * 900);
 
             // التحقق من وجود العميل أو إنشائه
-            let client = this.data.clients.find(c => c.id === appData.clientId || (appData.nationalId && c.nationalId === appData.nationalId));
+            const normalizedEmail = (appData.email || '').toLowerCase().trim();
+            let client = normalizedEmail
+                ? this.upsertClientByEmail({
+                    email: normalizedEmail,
+                    name: appData.clientName,
+                    phone: appData.phone,
+                    nationalId: appData.nationalId
+                })
+                : this.data.clients.find(c => c.id === appData.clientId || (appData.nationalId && c.nationalId === appData.nationalId));
             if (!client && appData.clientName) {
-                client = this.createQuickClient(appData.clientName, appData.phone, appData.nationalId);
+                client = this.createQuickClient(appData.clientName, appData.phone, appData.nationalId, normalizedEmail);
             }
 
-            const stagePrice = parseFloat(appData.stagePrice) || 0;
-            const paidAmount = parseFloat(appData.paidAmount) || 0;
             const remainingDebt = Math.max(0, stagePrice - paidAmount);
 
             const newApp = {
                 id: appId,
                 clientId: client ? client.id : null,
                 clientName: client ? client.name : appData.clientName,
+                email: normalizedEmail || (client ? (client.email || '').toLowerCase().trim() : ''),
                 nationalId: client ? client.nationalId : appData.nationalId,
-                phone: client ? client.phone : appData.phone,
+                phone: (appData.phone || (client ? client.phone : '') || '').trim(),
                 competitionId: appData.competitionId,
                 competitionTitle: appData.competitionTitle,
                 currentStageId: appData.stageId || 1,
@@ -450,7 +855,11 @@
                 govEmail: appData.govEmail || (client ? client.govUsername : ''),
                 govPassword: appData.govPassword || (client ? client.govPasswordEncrypted : ''),
                 lastMessage: appData.lastMessage || 'تم استلام طلب التقديم وبدء الإجراءات',
-                attachments: appData.attachments || [],
+                attachments: (appData.attachments || []).map(attachment => ({
+                    ...attachment,
+                    name: String(attachment.name || ''),
+                    url: Security.safeUrl(attachment.url, '')
+                })),
                 createdAt: timeStr
             };
 
@@ -491,9 +900,10 @@
             if (!app) throw new Error('طلب التقديم غير موجود');
 
             const currentShift = this.data.currentShift;
-            const stagePrice = parseFloat(nextStage.price) || 0;
-            const paid = parseFloat(paidAmount) || 0;
+            const stagePrice = this.assertValidNumber(nextStage?.price, { label: 'سعر المرحلة' });
+            const paid = this.assertValidNumber(paidAmount, { max: stagePrice, label: 'المبلغ المدفوع' });
             const debt = Math.max(0, stagePrice - paid);
+            const previousDebt = Math.max(0, parseFloat(app.remainingDebt) || 0);
 
             app.currentStageId = nextStage.id;
             app.currentStageName = nextStage.name;
@@ -508,7 +918,7 @@
                 paid: paid,
                 date: new Date().toLocaleDateString('ar-EG')
             });
-            app.remainingDebt = debt;
+            app.remainingDebt = previousDebt + debt;
             app.paymentMethod = paymentMethod || 'كاش';
             app.status = 'جاري التنفيذ';
             app.lastMessage = `تم تفعيل ${nextStage.name} وتحديث حالة الطلب`;
@@ -561,6 +971,9 @@
         confirmApplicationPayment: function (appId) {
             const app = this.data.applications.find(a => a.id === appId);
             if (!app) throw new Error('طلب التقديم غير موجود');
+            if (app.status !== 'قيد مراجعة الدفع') {
+                throw new Error('تم تأكيد هذا الطلب مسبقاً أو ليس في حالة انتظار مراجعة الدفع');
+            }
 
             app.status = 'جاري التنفيذ';
             app.lastMessage = 'تم تأكيد استلام التحويل من قِبل المكتبة، وجاري مراجعة الأوراق وتنفيذ المعاملة الحكومية';
@@ -633,22 +1046,34 @@
             const now = new Date();
             const timeStr = now.toLocaleDateString('ar-EG') + ' ' + now.toLocaleTimeString('ar-EG');
             const cvId = 'CV-' + Math.floor(100 + Math.random() * 900);
-            const totalPrice = parseFloat(cvData.totalPrice) || (this.data.settings?.cvPrice || 80);
-            const depositPaid = parseFloat(cvData.depositPaid) || 0;
+            const totalPrice = this.assertValidNumber(cvData.totalPrice ?? (this.data.settings?.cvPrice || 80), { label: 'سعر طلب CV' });
+            const depositPaid = this.assertValidNumber(cvData.depositPaid ?? 0, { max: totalPrice, label: 'العربون المدفوع' });
             const remainingDebt = Math.max(0, totalPrice - depositPaid);
+            const normalizedEmail = (cvData.email || '').toLowerCase().trim();
+            const client = normalizedEmail
+                ? this.upsertClientByEmail({
+                    email: normalizedEmail,
+                    name: cvData.clientName,
+                    phone: cvData.phone,
+                    nationalId: cvData.nationalId
+                })
+                : (cvData.clientId ? (this.data.clients || []).find(item => item.id === cvData.clientId) : null);
 
             const newOrder = {
                 id: cvId,
-                clientName: cvData.clientName.trim(),
-                phone: cvData.phone.trim(),
+                clientId: client ? client.id : (cvData.clientId || null),
+                clientName: client ? client.name : cvData.clientName.trim(),
+                email: normalizedEmail || (client ? (client.email || '').toLowerCase().trim() : ''),
+                phone: (cvData.phone || (client ? client.phone : '') || '').trim(),
                 lang: cvData.lang || 'ar',
                 status: cvData.status || (depositPaid > 0 ? 'قيد المراجعة' : 'بانتظار الدفع'),
                 totalPrice: totalPrice,
                 depositPaid: depositPaid,
                 remainingDebt: remainingDebt,
                 paymentMethod: cvData.paymentMethod || 'فودافون كاش',
-                transactionProof: cvData.transactionProof || 'https://placehold.co/300x500/png?text=Receipt',
-                avatarUrl: cvData.avatarUrl || 'https://placehold.co/200x200/png?text=Photo',
+                transactionProof: Security.safeUrl(cvData.transactionProof, 'https://placehold.co/300x500/png?text=Receipt'),
+                avatarUrl: Security.safeUrl(cvData.avatarUrl, 'https://placehold.co/200x200/png?text=Photo'),
+                avatarFileName: String(cvData.avatarFileName || ''),
                 data: cvData.data || {
                     title: '',
                     education: '',
@@ -669,6 +1094,7 @@
         confirmCvPayment: function (orderId) {
             const order = this.data.cvOrders.find(o => o.id === orderId);
             if (!order) throw new Error('طلب الـ CV غير موجود');
+            if (order.status !== 'قيد المراجعة') throw new Error('تم تأكيد دفع هذا الطلب مسبقاً');
 
             const currentShift = this.data.currentShift;
             order.status = 'جاري التنفيذ';
@@ -702,21 +1128,29 @@
         // تحصيل متبقي الـ CV عند الاستلام (UC-07)
         settleCvRemaining: function (orderId) {
             const order = this.data.cvOrders.find(o => o.id === orderId);
-            if (!order || order.remainingDebt <= 0) return;
+            if (!order) return;
+            if (order.status === 'تم التسليم') return order;
 
             const currentShift = this.data.currentShift;
-            const remaining = order.remainingDebt;
+            const remaining = Math.max(0, parseFloat(order.remainingDebt) || 0);
 
-            order.depositPaid += remaining;
+            if (remaining > 0) {
+                order.depositPaid = (parseFloat(order.depositPaid) || 0) + remaining;
+            }
             order.remainingDebt = 0;
             order.status = 'تم التسليم';
 
-            if (currentShift && currentShift.status === 'open') {
+            if (remaining > 0 && currentShift && currentShift.status === 'open') {
                 currentShift.applicationsCash = (currentShift.applicationsCash || 0) + remaining;
                 currentShift.expectedCash = (currentShift.expectedCash || 0) + remaining;
             }
 
-            this.logAudit('تحصيل باقي CV', `تم تحصيل باقي طلب #${order.id} بمبلغ ${remaining} ج.م نقداً عند التسليم`);
+            this.logAudit(
+                remaining > 0 ? 'تحصيل باقي CV' : 'تسليم CV مسدد بالكامل',
+                remaining > 0
+                    ? `تم تحصيل باقي طلب #${order.id} بمبلغ ${remaining} ج.م نقداً عند التسليم`
+                    : `تم تسليم طلب CV #${order.id} بعد التأكد من سداد كامل المبلغ`
+            );
             this.save();
             return order;
         },
@@ -730,9 +1164,7 @@
 
             const now = new Date();
             const timeStr = now.toLocaleDateString('ar-EG') + ' ' + now.toLocaleTimeString('ar-EG');
-            const amount = parseFloat(expData.amount) || 0;
-
-            if (amount <= 0) throw new Error('مبلغ المصروف غير صالح');
+            const amount = this.assertValidNumber(expData.amount, { min: 0.5, label: 'مبلغ المصروف' });
 
             const newExp = {
                 id: 'exp_' + Date.now().toString().slice(-6),
@@ -760,8 +1192,7 @@
             const currentShift = this.data.currentShift;
             if (!currentShift || currentShift.status !== 'open') throw new Error('لا توجد وردية مفتوحة للدرج');
 
-            const amount = parseFloat(remitData.amount) || 0;
-            if (amount <= 0) throw new Error('مبلغ توريد فوري غير صالح');
+            const amount = this.assertValidNumber(remitData.amount, { min: 0.5, label: 'مبلغ توريد فوري' });
 
             const now = new Date();
             const timeStr = now.toLocaleDateString('ar-EG') + ' ' + now.toLocaleTimeString('ar-EG');
@@ -801,7 +1232,8 @@
             const currentShift = this.data.currentShift;
             if (!currentShift || currentShift.status !== 'open') throw new Error('لا توجد وردية مفتوحة لإغلاقها');
 
-            const actual = parseFloat(actualCash) || 0;
+            const actual = this.assertValidNumber(actualCash, { label: 'الجرد الفعلي' });
+            const validatedNextShiftFloat = this.assertValidNumber(nextShiftFloat, { label: 'عهدة الوردية التالية' });
             const expected = currentShift.expectedCash || 0;
             const variance = actual - expected; // 0 = مطابقة، موجب = زيادة، سالب = عجز
 
@@ -811,7 +1243,7 @@
             currentShift.closedAt = timeStr;
             currentShift.actualCash = actual;
             currentShift.variance = variance;
-            currentShift.nextShiftFloat = parseFloat(nextShiftFloat) || 0;
+            currentShift.nextShiftFloat = validatedNextShiftFloat;
             currentShift.closeNotes = (notes || '').trim();
             currentShift.status = 'closed';
 
@@ -879,6 +1311,11 @@
         createProduct: function (prodData) {
             const pId = 'p_' + Date.now().toString().slice(-5);
             const isService = !!prodData.isService;
+            const buyPrice = this.assertValidNumber(prodData.buyPrice, { label: 'سعر الشراء' });
+            const sellPrice = this.assertValidNumber(prodData.sellPrice, { label: 'سعر البيع' });
+            const stock = this.assertValidNumber(isService ? 0 : (prodData.stock ?? 0), { max: 1000000, label: 'المخزون' });
+            const minStock = this.assertValidNumber(prodData.minStock ?? 10, { max: 1000000, label: 'حد المخزون' });
+            if (!Number.isInteger(stock) || !Number.isInteger(minStock)) throw new Error('المخزون وحده الأدنى يجب أن يكونا عددين صحيحين');
             const newProd = {
                 id: pId,
                 code: (prodData.code || '').trim(),
@@ -886,10 +1323,10 @@
                 name: prodData.name.trim(),
                 type: isService ? 'service' : 'item',
                 category: prodData.category || 'stationery',
-                buyPrice: parseFloat(prodData.buyPrice) || 0,
-                sellPrice: parseFloat(prodData.sellPrice) || 0,
-                stock: isService ? 9999 : (parseInt(prodData.stock) || 0),
-                minStock: parseInt(prodData.minStock) || 10,
+                buyPrice,
+                sellPrice,
+                stock: isService ? 9999 : stock,
+                minStock,
                 isService: isService
             };
 
@@ -904,13 +1341,19 @@
             const prod = this.data.products.find(p => p.id === prodId);
             if (!prod) throw new Error('الصنف غير موجود');
 
+            const buyPrice = prodData.buyPrice !== undefined ? this.assertValidNumber(prodData.buyPrice, { label: 'سعر الشراء' }) : prod.buyPrice;
+            const sellPrice = prodData.sellPrice !== undefined ? this.assertValidNumber(prodData.sellPrice, { label: 'سعر البيع' }) : prod.sellPrice;
+            const stock = prodData.stock !== undefined ? this.assertValidNumber(prodData.stock, { max: 1000000, label: 'المخزون' }) : prod.stock;
+            const minStock = prodData.minStock !== undefined ? this.assertValidNumber(prodData.minStock, { max: 1000000, label: 'حد المخزون' }) : prod.minStock;
+            if (!Number.isInteger(stock) || !Number.isInteger(minStock)) throw new Error('المخزون وحده الأدنى يجب أن يكونا عددين صحيحين');
+
             if (prodData.name) prod.name = prodData.name.trim();
             if (prodData.code !== undefined) prod.code = prodData.code.trim();
             if (prodData.barcode !== undefined) prod.barcode = prodData.barcode.trim();
-            if (prodData.buyPrice !== undefined) prod.buyPrice = parseFloat(prodData.buyPrice) || 0;
-            if (prodData.sellPrice !== undefined) prod.sellPrice = parseFloat(prodData.sellPrice) || 0;
-            if (prodData.stock !== undefined && !prod.isService) prod.stock = parseInt(prodData.stock) || 0;
-            if (prodData.minStock !== undefined) prod.minStock = parseInt(prodData.minStock) || 10;
+            prod.buyPrice = buyPrice;
+            prod.sellPrice = sellPrice;
+            if (!prod.isService) prod.stock = stock;
+            prod.minStock = minStock;
 
             this.logAudit('تعديل صنف', `حدّث الأدمن بيانات (${prod.name}) في المخزن`);
             this.save();
@@ -1069,6 +1512,7 @@
         clientSubmitNextStage: function (appId, stageId, paymentMethod, attachments, transactionProof) {
             const app = this.data.applications.find(a => a.id === appId);
             if (!app) throw new Error('الطلب غير موجود');
+            const previousDebt = Math.max(0, parseFloat(app.remainingDebt) || 0);
 
             const comp = (this.data.competitions || []).find(c => c.id === app.competitionId);
             const targetStage = comp ? comp.stages.find(s => s.id === stageId || s.id === parseInt(stageId)) : null;
@@ -1080,10 +1524,15 @@
             }
 
             const isOnline = paymentMethod === 'فودافون كاش' || paymentMethod === 'إنستا باي' || paymentMethod === 'تحويل إلكتروني';
-            const stagePrice = app.stagePrice || 0;
+            const stagePrice = this.assertValidNumber(app.stagePrice ?? 0, { label: 'سعر المرحلة' });
             const paid = isOnline ? stagePrice : 0;
             app.paidAmount = paid;
-            app.remainingDebt = isOnline ? 0 : stagePrice;
+            app.remainingDebt = isOnline ? previousDebt : previousDebt + stagePrice;
+
+            if (!isOnline && stagePrice > 0 && app.clientId) {
+                const client = this.data.clients.find(item => item.id === app.clientId);
+                if (client) client.totalDebt = (parseFloat(client.totalDebt) || 0) + stagePrice;
+            }
 
             app.status = isOnline ? 'قيد مراجعة الدفع' : 'بانتظار الحضور للدفع بالمكتبة';
             app.paymentMethod = paymentMethod || (isOnline ? 'فودافون كاش' : 'كاش');
@@ -1092,12 +1541,17 @@
                 : 'تم تسجيل رغبتك بالانتقال للمرحلة التالية، يرجى التوجه لمقر المكتبة لسداد الرسوم والبدء';
 
             if (attachments && attachments.length > 0) {
-                app.attachments = (app.attachments || []).concat(attachments);
+                app.attachments = (app.attachments || []).concat(attachments.map(attachment => ({
+                    ...attachment,
+                    name: String(attachment.name || ''),
+                    url: Security.safeUrl(attachment.url, '')
+                })));
             }
             if (transactionProof) {
+                app.attachments = app.attachments || [];
                 app.attachments.push({
-                    name: 'إيصال_تحويل_المرحلة_التالية.jpg',
-                    url: transactionProof,
+                    name: String(transactionProof.name || 'إيصال_تحويل_المرحلة_التالية.jpg'),
+                    url: Security.safeUrl(transactionProof.url || transactionProof, ''),
                     uploadedAt: new Date().toLocaleDateString('ar-EG')
                 });
             }

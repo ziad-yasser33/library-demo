@@ -5,6 +5,7 @@
 
 (function () {
     window.App = window.App || {};
+    const esc = value => window.App.Security.escapeHtml(value);
 
     const Auth = {
         init: function () {
@@ -99,85 +100,87 @@
         renderAuthState: function () {
             const currentUser = window.App.Store.get('currentUser');
             const currentShift = window.App.Store.get('currentShift');
-
             const userProfileArea = document.getElementById('headerUserProfile');
+            const desktopUserProfileArea = document.getElementById('desktopHeaderUserProfile');
             const shiftBadgeArea = document.getElementById('headerShiftBadge');
-            const demoSwitcherActive = document.getElementById('demoCurrentStatus');
-            const mainSidebar = document.getElementById('mainSidebar');
+            const desktopShiftBadgeArea = document.getElementById('desktopHeaderShiftBadge');
+            const desktopTopNav = document.getElementById('desktopTopNav');
             const mainAppHeader = document.getElementById('mainAppHeader');
+            const mobileBottomNav = document.getElementById('mobileBottomNav');
+            const mainContentContainer = document.getElementById('mainContentContainer');
 
-            // إخفاء السايدبار والهيدر طالما المستخدم غير مسجل دخول أو في شاشة العميل أو شاشة الدخول
-            const shouldShowNav = currentUser && window.App.router?.currentView !== 'client' && window.App.router?.currentView !== 'auth';
-            if (shouldShowNav) {
-                if (mainSidebar) mainSidebar.classList.remove('hidden');
-                if (mainAppHeader) mainAppHeader.classList.remove('hidden');
-            } else {
-                if (mainSidebar) mainSidebar.classList.add('hidden');
-                if (mainAppHeader) mainAppHeader.classList.add('hidden');
+            const currentView = window.App.router?.currentView;
+            const shouldShowNav = Boolean(currentUser && currentView !== 'client' && currentView !== 'auth');
+            const canSeeAdmin = Boolean(shouldShowNav && currentUser.role === 'admin');
+
+            if (desktopTopNav) desktopTopNav.classList.toggle('is-visible', shouldShowNav);
+            if (mainAppHeader) mainAppHeader.classList.toggle('hidden', !shouldShowNav);
+            if (mobileBottomNav) mobileBottomNav.classList.toggle('hidden', !shouldShowNav);
+            if (mainContentContainer) mainContentContainer.classList.toggle('pb-24', shouldShowNav);
+            if (mainContentContainer) mainContentContainer.classList.toggle('md:pb-8', shouldShowNav);
+            ['desktopAdminNavLink', 'mobileAdminNavLink'].forEach(id => {
+                const adminLink = document.getElementById(id);
+                if (adminLink) adminLink.classList.toggle('hidden', !canSeeAdmin);
+            });
+            const mobileEmployeeNavGrid = document.getElementById('mobileEmployeeNavGrid');
+            if (mobileEmployeeNavGrid) {
+                mobileEmployeeNavGrid.classList.toggle('grid-cols-5', canSeeAdmin);
+                mobileEmployeeNavGrid.classList.toggle('grid-cols-4', !canSeeAdmin);
             }
 
-            // 1. بروفايل الهيدر
+            const roleLabel = currentUser?.role === 'admin' ? 'صاحب المكتبة' : 'موظف وردية';
             if (userProfileArea) {
-                if (currentUser) {
-                    const roleLabel = currentUser.role === 'admin' ? 'صاحب المكتبة' : 'موظف وردية';
-
-                    userProfileArea.innerHTML = `
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center font-bold text-xs">
-                                ${currentUser.name.charAt(0)}
-                            </div>
-                            <div class="text-right leading-tight">
-                                <div class="flex items-center gap-1.5">
-                                    <span class="font-bold text-slate-900 text-xs">${currentUser.name}</span>
-                                    <span class="bg-slate-100 text-slate-600 text-[10px] px-1.5 py-0.5 rounded border border-slate-200">${roleLabel}</span>
-                                </div>
-                                <span class="text-[11px] text-slate-400 font-mono">@${currentUser.username}</span>
-                            </div>
-                            <button onclick="window.App.Auth.logout()" title="تسجيل الخروج" class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded transition text-xs mr-1">
-                                <i class="fa-solid fa-arrow-right-from-bracket"></i>
-                            </button>
+                userProfileArea.innerHTML = currentUser ? `
+                    <button onclick="window.App.Auth.logout()" title="تسجيل الخروج" aria-label="تسجيل الخروج" class="w-11 h-11 rounded-lg text-slate-500 hover:text-red-700 hover:bg-red-50 transition flex items-center justify-center">
+                        <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
+                    </button>
+                ` : '';
+            }
+            if (desktopUserProfileArea) {
+                desktopUserProfileArea.innerHTML = currentUser ? `
+                    <div class="flex items-center gap-2 text-right leading-tight">
+                        <div class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center font-bold text-xs" aria-hidden="true">
+                            ${esc((currentUser.name || '?').charAt(0))}
                         </div>
-                    `;
-                } else {
-                    userProfileArea.innerHTML = '';
-                }
+                        <div class="min-w-0">
+                            <span class="font-bold text-slate-900 text-[11px] block truncate max-w-28">${esc(currentUser.name)}</span>
+                            <span class="text-[10px] text-slate-400">${roleLabel}</span>
+                        </div>
+                    </div>
+                ` : '';
             }
 
-            // 2. شارة الوردية في الهيدر - واضحة وهادئة
+            const shiftSummary = currentShift && currentShift.status === 'open'
+                ? `وردية ${currentShift.shiftType} · ${(currentShift.expectedCash || currentShift.startFloat || 0).toLocaleString('ar-EG')} ج.م`
+                : 'الوردية مغلقة';
+            const shiftIndicator = currentShift && currentShift.status === 'open' ? 'bg-emerald-600' : 'bg-slate-400';
+
             if (shiftBadgeArea) {
-                if (currentShift && currentShift.status === 'open') {
-                    shiftBadgeArea.innerHTML = `
-                        <div class="flex items-center gap-2 bg-white border border-slate-200 px-2.5 py-1 rounded-md text-xs">
-                            <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
-                            <div class="text-[11px] leading-tight">
-                                <span class="font-bold text-slate-800">وردية ${currentShift.shiftType}</span>
-                                <span class="text-slate-400 font-mono text-[10px] ml-1">#${currentShift.id}</span>
-                            </div>
-                            <button onclick="window.App.router.navigate('shift')" class="text-[11px] text-slate-700 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded transition font-medium mr-1 border border-slate-200">
-                                الدرج
-                            </button>
-                        </div>
-                    `;
-                } else {
-                    shiftBadgeArea.innerHTML = `
-                        <div class="flex items-center gap-2 bg-white border border-slate-200 px-2.5 py-1 rounded-md text-xs text-slate-600">
-                            <span class="w-2 h-2 rounded-full bg-slate-400"></span>
-                            <span class="text-[11px]">الوردية مغلقة</span>
-                            ${currentUser ? `
-                                <button onclick="window.App.Auth.showOpenShiftModal()" class="bg-slate-900 hover:bg-slate-800 text-white font-medium px-2 py-0.5 rounded text-[11px] mr-1">
-                                    فتح وردية
-                                </button>
-                            ` : ''}
-                        </div>
-                    `;
-                }
+                shiftBadgeArea.innerHTML = `
+                    <div class="flex items-center gap-1.5 min-w-0 text-[10px] font-semibold text-slate-700 whitespace-nowrap">
+                        <span class="w-2 h-2 rounded-full ${shiftIndicator} shrink-0" aria-hidden="true"></span>
+                        ${currentShift && currentShift.status === 'open'
+                            ? `<span class="truncate">${esc(shiftSummary)}</span>`
+                            : `<span>مغلقة</span>${currentUser ? '<button onclick="window.App.Auth.showOpenShiftModal()" class="rounded-md bg-slate-900 px-2 py-1 text-[10px] font-semibold text-white">فتح وردية</button>' : ''}`}
+                    </div>
+                `;
             }
 
-            // 3. ملخص شريط الديمو
-            if (demoSwitcherActive) {
-                const userLabel = currentUser ? `${currentUser.name} (${currentUser.role === 'admin' ? 'أدمن' : 'موظف'})` : 'غير مسجل';
-                const shiftLabel = currentShift ? `وردية ${currentShift.shiftType} (#${currentShift.id})` : 'مغلقة';
-                demoSwitcherActive.textContent = `المستخدم: ${userLabel} • الوردية: ${shiftLabel}`;
+            if (desktopShiftBadgeArea) {
+                desktopShiftBadgeArea.innerHTML = currentShift && currentShift.status === 'open'
+                    ? `
+                        <button type="button" onclick="window.App.router.navigate('shift')" class="flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-800 whitespace-nowrap max-w-32 lg:max-w-none hover:bg-emerald-100 transition" aria-label="عرض الوردية والدرج">
+                            <span class="w-2 h-2 rounded-full ${shiftIndicator} shrink-0" aria-hidden="true"></span>
+                            <span class="truncate">${esc(shiftSummary)}</span>
+                        </button>
+                    `
+                    : `
+                        <div class="flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold text-slate-700 whitespace-nowrap">
+                            <span class="w-2 h-2 rounded-full ${shiftIndicator} shrink-0" aria-hidden="true"></span>
+                            <span>الوردية مغلقة</span>
+                            ${currentUser ? '<button type="button" onclick="window.App.Auth.showOpenShiftModal()" class="rounded-md bg-slate-900 px-2 py-1 text-[10px] font-semibold text-white hover:bg-slate-700 transition">فتح وردية</button>' : ''}
+                        </div>
+                    `;
             }
 
             this.renderAuthView();
@@ -196,7 +199,7 @@
                         <div class="w-10 h-10 rounded-full bg-slate-100 text-slate-800 border border-slate-200 mx-auto flex items-center justify-center text-base mb-3">
                             <i class="fa-solid fa-check"></i>
                         </div>
-                        <h2 class="text-base font-bold text-slate-900 mb-0.5">مرحباً بك، ${currentUser.name}</h2>
+                        <h2 class="text-base font-bold text-slate-900 mb-0.5">مرحباً بك، ${esc(currentUser.name)}</h2>
                         <p class="text-slate-500 text-xs mb-5">أنت مسجل الدخول بصلاحية <span class="font-semibold text-slate-700">${currentUser.role === 'admin' ? 'مدير النظام (صاحب المكتبة)' : 'موظف وردية'}</span></p>
 
                         <!-- تفاصيل الوردية -->
@@ -210,18 +213,18 @@
                                 `}
                             </div>
                             ${currentShift ? `
-                                <div class="grid grid-cols-3 gap-2.5 text-xs">
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                                     <div class="bg-white p-2.5 rounded border border-slate-200">
                                         <div class="text-[11px] text-slate-500">رقم الوردية</div>
-                                        <div class="font-bold font-mono text-slate-900 mt-0.5">#${currentShift.id}</div>
+                                        <div class="font-bold font-mono text-slate-900 mt-0.5">#${esc(currentShift.id)}</div>
                                     </div>
                                     <div class="bg-white p-2.5 rounded border border-slate-200">
                                         <div class="text-[11px] text-slate-500">النوع</div>
-                                        <div class="font-bold text-slate-900 mt-0.5">${currentShift.shiftType}</div>
+                                        <div class="font-bold text-slate-900 mt-0.5">${esc(currentShift.shiftType)}</div>
                                     </div>
                                     <div class="bg-white p-2.5 rounded border border-slate-200">
                                         <div class="text-[11px] text-slate-500">عهدة الفكة</div>
-                                        <div class="font-bold text-slate-900 font-mono mt-0.5">${currentShift.startFloat} ج.م</div>
+                                        <div class="font-bold text-slate-900 font-mono mt-0.5">${esc(currentShift.startFloat)} ج.م</div>
                                     </div>
                                 </div>
                             ` : `
@@ -233,7 +236,7 @@
                         </div>
 
                         <!-- أزرار التوجيه السريع -->
-                        <div class="grid grid-cols-2 gap-2.5 mb-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4">
                             <button onclick="window.App.router.navigate('pos')" class="flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 px-3 rounded-lg text-xs transition">
                                 <i class="fa-solid fa-cash-register text-xs"></i> شاشة الكاشير (POS)
                             </button>
@@ -314,9 +317,10 @@
                         <div class="mt-4 pt-3 border-t border-slate-100">
                             <button onclick="window.App.router.navigate('client')" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold py-2 px-3 rounded-lg transition flex items-center justify-center gap-2 border border-slate-200">
                                 <i class="fa-solid fa-mobile-screen text-slate-500 text-xs"></i>
-                                <span>تجربة بوابة العميل (الرقم القومي)</span>
+                                <span>معاينة بوابة العميل</span>
                             </button>
                         </div>
+
                     </div>
 
                     <!-- عمود تسجيل الدخول اليدوي -->
@@ -352,6 +356,12 @@
                         </div>
                     </div>
 
+                </div>
+
+                <div class="max-w-3xl mx-auto mt-3 text-center">
+                    <button type="button" onclick="window.App.resetDemoData()" class="text-[11px] text-slate-400 hover:text-slate-600 underline underline-offset-2 transition">
+                        إعادة ضبط البيانات التجريبية
+                    </button>
                 </div>
             `;
         }

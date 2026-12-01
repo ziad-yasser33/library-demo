@@ -6,6 +6,8 @@
 
 (function () {
     window.App = window.App || {};
+    const esc = value => window.App.Security.escapeHtml(value);
+    const safeId = value => window.App.Security.safeIdentifier(value);
 
     const Applications = {
         selectedFilter: 'all', // 'all', 'review', 'in_progress', 'appointment', 'completed'
@@ -81,7 +83,7 @@
                 papersListEl.innerHTML = (stage1.papers || []).map(p => `
                     <span class="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[11px] border border-slate-200">
                         <i class="fa-solid fa-file-circle-check text-slate-500 text-[10px]"></i>
-                        <span>${p}</span>
+                        <span>${esc(p)}</span>
                     </span>
                 `).join('');
             }
@@ -191,24 +193,24 @@
             const cleanPhone = (app.phone || '').replace(/[^0-9]/g, '');
             const waNumber = cleanPhone.startsWith('0') ? '2' + cleanPhone : cleanPhone;
             const encodedMsg = encodeURIComponent(`مرحباً أستاذ ${app.clientName}، بخصوص تقديمك على (${app.competitionTitle}) بمكتبة المتفوقين:\n${app.lastMessage}`);
-            const waLink = waNumber ? `https://wa.me/${waNumber}?text=${encodedMsg}` : '#';
+            const waLink = window.App.Security.safeUrl(waNumber ? `https://wa.me/${waNumber}?text=${encodedMsg}` : '#', '#');
 
             container.innerHTML = `
                 <!-- رأس تفاصيل الطلب -->
                 <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200">
                     <div>
                         <div class="flex items-center gap-2 mb-1">
-                            <span class="font-mono text-xs font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded border border-slate-200">#${app.id}</span>
-                            <span class="font-bold text-slate-900 text-sm">${app.competitionTitle}</span>
+                            <span class="font-mono text-xs font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded border border-slate-200">#${esc(app.id)}</span>
+                            <span class="font-bold text-slate-900 text-sm">${esc(app.competitionTitle)}</span>
                         </div>
                         <div class="text-xs text-slate-500">
-                            تاريخ الإنشاء: ${app.createdAt} • المرحلة الحالية: <span class="font-bold text-slate-800">${app.currentStageName}</span>
+                            تاريخ الإنشاء: ${esc(app.createdAt)} • المرحلة الحالية: <span class="font-bold text-slate-800">${esc(app.currentStageName)}</span>
                         </div>
                     </div>
 
                     <!-- شارة الحالة الحالية للطلب + قائمة التغيير اليدوي للحالة (FR-2.6) -->
                     <div class="flex items-center gap-2">
-                        <select onchange="window.App.Applications.changeStatusManual('${app.id}', this.value)"
+                        <select onchange="window.App.Applications.changeStatusManual('${safeId(app.id)}', this.value)"
                             class="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1E40AF]">
                             <option value="قيد مراجعة الدفع" ${app.status === 'قيد مراجعة الدفع' ? 'selected' : ''}>قيد مراجعة الدفع</option>
                             <option value="بانتظار الحضور للدفع بالمكتبة" ${app.status === 'بانتظار الحضور للدفع بالمكتبة' ? 'selected' : ''}>بانتظار الحضور للدفع بالمكتبة</option>
@@ -222,15 +224,15 @@
 
                 <!-- إذا كان الطلب وارد إلكترونياً وبحالة قيد مراجعة الدفع: زر تأكيد التحويل وبدء التنفيذ -->
                 ${app.status === 'قيد مراجعة الدفع' ? `
-                    <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between text-xs text-amber-900 mb-4 animate-fade-in">
+                    <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap gap-2 items-center justify-between text-xs text-amber-900 mb-4 animate-fade-in">
                         <div class="flex items-center gap-2.5">
                             <i class="fa-solid fa-clock-rotate-left text-amber-700 text-sm"></i>
                             <div>
                                 <span class="font-bold block">طلب أونلاين بانتظار تأكيد التحويل</span>
-                                <span class="text-[11px] text-amber-800">طريقة الدفع: ${app.paymentMethod} • المبلغ المطلوب اعتماده: ${app.paidAmount} ج.م</span>
+                                <span class="text-[11px] text-amber-800">طريقة الدفع: ${esc(app.paymentMethod)} • المبلغ المطلوب اعتماده: ${esc(app.paidAmount)} ج.م</span>
                             </div>
                         </div>
-                        <button onclick="window.App.Applications.confirmPayment('${app.id}')"
+                        <button onclick="window.App.Applications.confirmPayment('${safeId(app.id)}')"
                             class="bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-bold py-1.5 px-3.5 rounded-lg text-xs transition flex items-center gap-1.5 shadow-xs">
                             <i class="fa-solid fa-check text-xs"></i>
                             <span>تأكيد التحويل وبدء التنفيذ</span>
@@ -267,10 +269,10 @@
                                                 }">
                                                     ${isDone ? '<i class="fa-solid fa-check text-[9px]"></i>' : idx + 1}
                                                 </span>
-                                                <span>${stage.name}</span>
+                                                <span>${esc(stage.name)}</span>
                                             </div>
                                             <div class="flex items-center gap-2 font-mono">
-                                                <span>${stage.price} ج.م</span>
+                                                <span>${esc(stage.price)} ج.م</span>
                                                 ${isCurrent ? '<span class="text-[10px] bg-slate-900 text-white px-1.5 py-0.5 rounded">المرحلة الجارية</span>' : ''}
                                             </div>
                                         </div>
@@ -282,9 +284,9 @@
                             ${nextStage && app.status !== 'مكتمل' ? `
                                 <div class="mt-3 pt-3 border-t border-slate-200 flex items-center justify-between">
                                     <div class="text-[11px] text-slate-600 leading-tight">
-                                        المرحلة التالية المتاحة: <span class="font-bold text-slate-800">${nextStage.name}</span> (${nextStage.price} ج.م)
+                                        المرحلة التالية المتاحة: <span class="font-bold text-slate-800">${esc(nextStage.name)}</span> (${esc(nextStage.price)} ج.م)
                                     </div>
-                                    <button onclick="window.App.Applications.showAdvanceStageModal('${app.id}', ${JSON.stringify(nextStage).replace(/"/g, '&quot;')})"
+                                    <button onclick="window.App.Applications.showAdvanceStageModal('${safeId(app.id)}', '${safeId(nextStage.id)}')"
                                         class="bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-semibold py-1.5 px-3 rounded-lg text-xs transition flex items-center gap-1.5 shadow-xs">
                                         <i class="fa-solid fa-arrow-turn-down text-[10px]"></i>
                                         <span>تفعيل المرحلة التالية</span>
@@ -292,7 +294,7 @@
                                 </div>
                             ` : app.status !== 'مكتمل' ? `
                                 <div class="mt-3 pt-2 border-t border-slate-200 text-left">
-                                    <button onclick="window.App.Applications.markAsCompleted('${app.id}')" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-1.5 px-3 rounded text-xs transition">
+                                    <button onclick="window.App.Applications.markAsCompleted('${safeId(app.id)}')" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-1.5 px-3 rounded text-xs transition">
                                         <i class="fa-solid fa-check-double ml-1"></i> إغلاق الطلب كمكتمل نهائياً
                                     </button>
                                 </div>
@@ -303,29 +305,29 @@
                         <div class="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2 text-xs">
                             <div class="flex items-center justify-between pb-2 border-b border-slate-100">
                                 <span class="font-bold text-slate-900">الحساب المالي للطلب:</span>
-                                <span class="font-mono text-slate-500">طريقة الدفع: ${app.paymentMethod}</span>
+                                <span class="font-mono text-slate-500">طريقة الدفع: ${esc(app.paymentMethod)}</span>
                             </div>
-                            <div class="grid grid-cols-3 gap-2 text-center">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
                                 <div class="p-2 bg-slate-50 rounded border border-slate-200">
                                     <div class="text-[11px] text-slate-500">تكلفة المرحلة</div>
-                                    <div class="font-bold font-mono text-slate-900 text-xs mt-0.5">${app.stagePrice} ج.م</div>
+                                    <div class="font-bold font-mono text-slate-900 text-xs mt-0.5">${esc(app.stagePrice)} ج.م</div>
                                 </div>
                                 <div class="p-2 bg-slate-50 rounded border border-slate-200">
                                     <div class="text-[11px] text-slate-500">المدفوع نقداً</div>
-                                    <div class="font-bold font-mono text-emerald-800 text-xs mt-0.5">${app.paidAmount} ج.م</div>
+                                    <div class="font-bold font-mono text-emerald-800 text-xs mt-0.5">${esc(app.paidAmount)} ج.م</div>
                                 </div>
                                 <div class="p-2 bg-slate-50 rounded border border-slate-200">
                                     <div class="text-[11px] text-slate-500">المتبقي (آجل)</div>
                                     <div class="font-bold font-mono ${app.remainingDebt > 0 ? 'text-amber-800' : 'text-slate-700'} text-xs mt-0.5">
-                                        ${app.remainingDebt} ج.م
+                                        ${esc(app.remainingDebt)} ج.م
                                     </div>
                                 </div>
                             </div>
 
                             ${app.remainingDebt > 0 ? `
-                                <div class="p-2 bg-amber-50 rounded border border-amber-200 text-amber-900 text-[11px] flex items-center justify-between">
-                                    <span><i class="fa-solid fa-triangle-exclamation text-amber-600 text-xs ml-1"></i> متبقي على العميل مبلغ ${app.remainingDebt} ج.م مسجل كمديونية.</span>
-                                    <button onclick="window.App.Applications.settleAppDebt('${app.id}')" class="bg-amber-800 hover:bg-amber-900 text-white px-2 py-0.5 rounded text-[10px] font-semibold">
+                                <div class="p-2 bg-amber-50 rounded border border-amber-200 text-amber-900 text-[11px] flex flex-wrap gap-2 items-center justify-between">
+                                    <span><i class="fa-solid fa-triangle-exclamation text-amber-600 text-xs ml-1"></i> متبقي على العميل مبلغ ${esc(app.remainingDebt)} ج.م مسجل كمديونية.</span>
+                                    <button onclick="window.App.Applications.settleAppDebt('${safeId(app.id)}')" class="bg-amber-800 hover:bg-amber-900 text-white px-2 py-0.5 rounded text-[10px] font-semibold">
                                         تحصيل المتبقي الآن
                                     </button>
                                 </div>
@@ -345,14 +347,14 @@
                             ${(app.attachments || []).length === 0 ? `
                                 <div class="text-center py-4 text-slate-400 text-xs">لا توجد صور أو ملفات مرفقة حالياً.</div>
                             ` : `
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     ${app.attachments.map((att, attIdx) => `
                                         <div class="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-2">
                                             <div class="truncate flex items-center gap-1.5">
                                                 <i class="fa-regular fa-image text-slate-500"></i>
-                                                <a href="${att.url}" target="_blank" class="truncate font-semibold text-slate-800 hover:underline text-[11px]">${att.name}</a>
+                                                <a href="${esc(window.App.Security.safeUrl(att.url, '#'))}" target="_blank" rel="noopener noreferrer" class="truncate font-semibold text-slate-800 hover:underline text-[11px]">${esc(att.name)}</a>
                                             </div>
-                                            <button onclick="window.App.Applications.deleteAttachment('${app.id}', ${attIdx})" title="حذف المرفق حفاظاً على الخصوصية" class="text-slate-400 hover:text-red-700 p-1 shrink-0">
+                                            <button onclick="window.App.Applications.deleteAttachment('${safeId(app.id)}', ${attIdx})" title="حذف المرفق حفاظاً على الخصوصية" class="text-slate-400 hover:text-red-700 p-1 shrink-0">
                                                 <i class="fa-solid fa-trash-can text-[11px]"></i>
                                             </button>
                                         </div>
@@ -362,7 +364,7 @@
 
                             <!-- زر إضافة مرفق سريع -->
                             <div class="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-end">
-                                <button onclick="window.App.Applications.showAddAttachmentModal('${app.id}')" class="text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded text-[11px] font-semibold transition border border-slate-200">
+                                <button onclick="window.App.Applications.showAddAttachmentModal('${safeId(app.id)}')" class="text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded text-[11px] font-semibold transition border border-slate-200">
                                     <i class="fa-solid fa-plus text-[10px] ml-1"></i> رفع مستند جديد للطلب
                                 </button>
                             </div>
@@ -378,16 +380,16 @@
                             <div class="flex items-center justify-between pb-2 border-b border-slate-100">
                                 <div class="flex items-center gap-2">
                                     <div class="w-7 h-7 rounded-full bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center font-bold text-xs">
-                                        ${app.clientName.charAt(0)}
+                                        ${esc((app.clientName || '?').charAt(0))}
                                     </div>
                                     <div class="leading-tight">
-                                        <div class="font-bold text-slate-900">${app.clientName}</div>
-                                        <div class="text-[10px] text-slate-500 font-mono">${app.phone || 'بدون تليفون'}</div>
+                                        <div class="font-bold text-slate-900">${esc(app.clientName)}</div>
+                                        <div class="text-[10px] text-slate-500 font-mono">${esc(app.phone || 'بدون تليفون')}</div>
                                     </div>
                                 </div>
                                 <div class="text-left font-mono">
                                     <span class="text-[10px] text-slate-400 block">إجمالي الآجل</span>
-                                    <span class="font-bold ${client.totalDebt > 0 ? 'text-amber-800' : 'text-slate-700'}">${client.totalDebt || 0} ج.م</span>
+                                    <span class="font-bold ${client.totalDebt > 0 ? 'text-amber-800' : 'text-slate-700'}">${esc(client.totalDebt || 0)} ج.م</span>
                                 </div>
                             </div>
 
@@ -395,9 +397,9 @@
                             <div>
                                 <span class="text-[11px] text-slate-500 block mb-0.5">الرقم القومي (14 رقم):</span>
                                 <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded px-2 py-1 font-mono text-slate-800">
-                                    <span>${app.nationalId || 'غير مسجل'}</span>
+                                    <span>${esc(app.nationalId || 'غير مسجل')}</span>
                                     ${app.nationalId ? `
-                                        <button onclick="navigator.clipboard.writeText('${app.nationalId}'); window.App.showToast('تم نسخ الرقم القومي', 'success');" class="text-slate-400 hover:text-slate-700 p-0.5" title="نسخ">
+                                        <button onclick="window.App.Applications.copyAppField('${safeId(app.id)}', 'nationalId')" class="text-slate-400 hover:text-slate-700 p-0.5" title="نسخ">
                                             <i class="fa-regular fa-copy text-[11px]"></i>
                                         </button>
                                     ` : ''}
@@ -411,14 +413,14 @@
                                         <i class="fa-solid fa-lock text-slate-500"></i>
                                         <span>حساب التقديم الحكومي:</span>
                                     </span>
-                                    <span class="text-[10px] text-emerald-800 font-medium">مشفر وآمن</span>
+                                    <span class="text-[10px] text-emerald-800 font-medium">محفوظ محلياً (نسخة تجريبية)</span>
                                 </div>
                                 <div>
                                     <span class="text-[10px] text-slate-500 block">اسم المستخدم / الإيميل:</span>
                                     <div class="flex items-center justify-between bg-white border border-slate-200 rounded px-2 py-1 font-mono text-slate-900 mt-0.5">
-                                        <span class="truncate">${app.govEmail || client.govUsername || 'لم يسجل بعد'}</span>
+                                        <span class="truncate">${esc(app.govEmail || client.govUsername || 'لم يسجل بعد')}</span>
                                         ${(app.govEmail || client.govUsername) ? `
-                                            <button onclick="navigator.clipboard.writeText('${app.govEmail || client.govUsername}'); window.App.showToast('تم نسخ الإيميل الحكومي', 'success');" class="text-slate-400 hover:text-slate-700" title="نسخ">
+                                            <button onclick="window.App.Applications.copyAppField('${safeId(app.id)}', 'govEmail')" class="text-slate-400 hover:text-slate-700" title="نسخ">
                                                 <i class="fa-regular fa-copy text-[11px]"></i>
                                             </button>
                                         ` : ''}
@@ -429,18 +431,18 @@
                                     <div class="flex items-center justify-between bg-white border border-slate-200 rounded px-2 py-1 font-mono text-slate-900 mt-0.5">
                                         <span id="govPasswordMasked">••••••••••</span>
                                         <div class="flex items-center gap-1.5">
-                                            <button onclick="window.App.Applications.togglePasswordVisibility('${app.govPassword || client.govPasswordEncrypted || ''}')" class="text-slate-400 hover:text-slate-700" title="إظهار / إخفاء">
+                                            <button onclick="window.App.Applications.togglePasswordVisibility('${safeId(app.id)}')" class="text-slate-400 hover:text-slate-700" title="إظهار / إخفاء">
                                                 <i id="govPasswordEyeIcon" class="fa-regular fa-eye text-[11px]"></i>
                                             </button>
                                             ${(app.govPassword || client.govPasswordEncrypted) ? `
-                                                <button onclick="navigator.clipboard.writeText('${app.govPassword || client.govPasswordEncrypted}'); window.App.showToast('تم نسخ كلمة المرور', 'success');" class="text-slate-400 hover:text-slate-700" title="نسخ">
+                                                <button onclick="window.App.Applications.copyAppField('${safeId(app.id)}', 'govPassword')" class="text-slate-400 hover:text-slate-700" title="نسخ">
                                                     <i class="fa-regular fa-copy text-[11px]"></i>
                                                 </button>
                                             ` : ''}
                                         </div>
                                     </div>
                                 </div>
-                                <button onclick="window.App.Applications.showGovAccountModal('${client.id || ''}', '${(app.govEmail || client.govUsername || '').replace(/'/g, "\\'")}', '${(app.govPassword || client.govPasswordEncrypted || '').replace(/'/g, "\\'")}')" class="text-[11px] text-[#1E40AF] hover:underline font-semibold block text-left">
+                                <button onclick="window.App.Applications.showGovAccountModal('${safeId(app.id)}')" class="text-[11px] text-[#1E40AF] hover:underline font-semibold block text-left">
                                     تعديل بيانات الحساب الحكومي
                                 </button>
                             </div>
@@ -449,14 +451,14 @@
                             <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-1.5">
                                 <label class="flex items-center gap-2 cursor-pointer">
                                     <input type="checkbox" id="trustCardCheckbox" ${client.hasTrustCard ? 'checked' : ''}
-                                        onchange="window.App.Applications.updateTrustCard('${client.id}', this.checked)"
+                                        onchange="window.App.Applications.updateTrustCard('${safeId(client.id)}', this.checked)"
                                         class="rounded text-slate-900 focus:ring-slate-800">
                                     <span class="font-bold text-slate-800 text-[11px]">تم ترك بطاقة رقم قومي أو ورق أمانة بالمكتبة</span>
                                 </label>
                                 <input type="text" id="trustCardNoteInput" 
                                     placeholder="ملاحظة الأمانة (مثال: البطاقة الأصلية لحين سداد الباقي)"
-                                    value="${client.trustCardNote || ''}"
-                                    onchange="window.App.Applications.saveTrustCardNote('${client.id}', this.value)"
+                                    value="${esc(client.trustCardNote || '')}"
+                                    onchange="window.App.Applications.saveTrustCardNote('${safeId(client.id)}', this.value)"
                                     class="w-full px-2 py-1 bg-white border border-slate-200 rounded text-[11px] focus:outline-none focus:border-slate-800">
                             </div>
                         </div>
@@ -482,25 +484,25 @@
 
                             <textarea id="appCustomMessageInput" rows="3"
                                 class="w-full p-2 bg-slate-50 border border-slate-200 rounded text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-slate-800"
-                                placeholder="اكتب رسالة التحديث للعميل هنا...">${app.lastMessage || ''}</textarea>
+                                placeholder="اكتب رسالة التحديث للعميل هنا...">${esc(app.lastMessage || '')}</textarea>
 
                             <!-- أزرار الإرسال والتواصل -->
                             <div class="flex flex-wrap items-center gap-2 pt-1">
-                                <button onclick="window.App.Applications.saveAppMessage('${app.id}')"
+                                <button onclick="window.App.Applications.saveAppMessage('${safeId(app.id)}')"
                                     class="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 px-3 rounded text-xs transition flex items-center justify-center gap-1.5">
                                     <i class="fa-solid fa-paper-plane text-[10px]"></i>
                                     <span>حفظ ونشر للبوابة</span>
                                 </button>
 
                                 <!-- زر واتساب مباشر مجاني بدون API مدفوع -->
-                                <a href="${waLink}" target="_blank"
+                            <a href="${esc(waLink)}" target="_blank" rel="noopener noreferrer"
                                     class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2 px-3 rounded text-xs transition flex items-center gap-1.5 shadow-xs">
                                     <i class="fa-brands fa-whatsapp text-sm"></i>
                                     <span>واتساب سريع</span>
                                 </a>
 
                                 ${app.phone ? `
-                                    <a href="tel:${app.phone}" class="bg-slate-100 hover:bg-slate-200 text-slate-800 p-2 rounded text-xs border border-slate-200" title="اتصال مباشر">
+                                    <a href="tel:${(app.phone || '').replace(/[^0-9+]/g, '')}" class="bg-slate-100 hover:bg-slate-200 text-slate-800 p-2 rounded text-xs border border-slate-200" title="اتصال مباشر">
                                         <i class="fa-solid fa-phone text-xs"></i>
                                     </a>
                                 ` : ''}
@@ -514,12 +516,15 @@
         },
 
         // إظهار/إخفاء كلمة المرور الحكومية
-        togglePasswordVisibility: function (pass) {
+        togglePasswordVisibility: function (appId) {
             const el = document.getElementById('govPasswordMasked');
             const icon = document.getElementById('govPasswordEyeIcon');
             if (!el || !icon) return;
 
             if (el.textContent === '••••••••••') {
+                const app = (window.App.Store.get('applications') || []).find(item => item.id === appId);
+                const client = app && (window.App.Store.get('clients') || []).find(item => item.id === app.clientId);
+                const pass = app?.govPassword || client?.govPasswordEncrypted || '';
                 el.textContent = pass || 'غير محدد';
                 icon.classList.remove('fa-eye');
                 icon.classList.add('fa-eye-slash');
@@ -555,12 +560,15 @@
         },
 
         // تعديل بيانات الحساب الحكومي بدون prompt (عبر Modal)
-        showGovAccountModal: function (clientId, currentEmail, currentPass) {
+        showGovAccountModal: function (appId) {
+            const app = (window.App.Store.get('applications') || []).find(item => item.id === appId);
+            if (!app) return;
+            const client = (window.App.Store.get('clients') || []).find(item => item.id === app.clientId);
             const modal = document.getElementById('govAccountModal');
             if (modal) {
-                document.getElementById('govAccountClientId').value = clientId;
-                document.getElementById('govAccountEmail').value = currentEmail || '';
-                document.getElementById('govAccountPassword').value = currentPass || '';
+                document.getElementById('govAccountClientId').value = safeId(client?.id || '');
+                document.getElementById('govAccountEmail').value = app.govEmail || client?.govUsername || '';
+                document.getElementById('govAccountPassword').value = app.govPassword || client?.govPasswordEncrypted || '';
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
             }
@@ -582,7 +590,7 @@
 
             try {
                 window.App.Store.updateClientGovAccount(clientId, email, pass);
-                window.App.showToast('تم حفظ وتشفير بيانات الحساب الحكومي بنجاح', 'success');
+                window.App.showToast('تم حفظ بيانات الحساب الحكومي في النسخة التجريبية', 'success');
                 this.closeGovAccountModal();
                 if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
             } catch (err) {
@@ -616,11 +624,32 @@
             if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
         },
 
+        copyAppField: function (appId, fieldKey) {
+            const app = (window.App.Store.get('applications') || []).find(item => item.id === appId);
+            if (!app) return;
+            const client = (window.App.Store.get('clients') || []).find(item => item.id === app.clientId);
+            const allowedFields = {
+                nationalId: app.nationalId || client?.nationalId || '',
+                govEmail: app.govEmail || client?.govUsername || '',
+                govPassword: app.govPassword || client?.govPasswordEncrypted || ''
+            };
+            const value = allowedFields[fieldKey];
+            if (value == null) return;
+            navigator.clipboard.writeText(String(value)).then(() => {
+                const labels = { nationalId: 'الرقم القومي', govEmail: 'الإيميل الحكومي', govPassword: 'كلمة المرور' };
+                window.App.showToast(`تم نسخ ${labels[fieldKey] || 'البيانات'}`, 'success');
+            }).catch(() => window.App.showToast('تعذر نسخ البيانات إلى الحافظة', 'error'));
+        },
+
         // تفعيل المرحلة التالية للطلب بدون prompt (عبر Modal - UC-04)
-        showAdvanceStageModal: function (appId, nextStage) {
+        showAdvanceStageModal: function (appId, nextStageId) {
+            const app = (window.App.Store.get('applications') || []).find(item => item.id === appId);
+            const competition = app && (window.App.Store.get('competitions') || []).find(item => item.id === app.competitionId);
+            const nextStage = competition && (competition.stages || []).find(stage => String(stage.id) === String(nextStageId));
+            if (!app || !nextStage) return;
             const modal = document.getElementById('advanceStageModal');
             if (modal) {
-                document.getElementById('advanceStageAppId').value = appId;
+                document.getElementById('advanceStageAppId').value = safeId(appId);
                 document.getElementById('advanceStageJson').value = JSON.stringify(nextStage);
                 document.getElementById('advanceStageTitle').textContent = nextStage.name;
                 document.getElementById('advanceStageCost').textContent = nextStage.price + ' ج.م';
@@ -736,33 +765,55 @@
             }
         },
 
-        saveAttachment: function (e) {
+        saveAttachment: async function (e) {
             e.preventDefault();
-            const appId = document.getElementById('attachmentAppId').value;
-            const docName = document.getElementById('attachmentDocName').value.trim();
-            const fileInput = document.getElementById('attachmentFileInput');
-
-            if (!docName) return;
-
-            const app = (window.App.Store.get('applications') || []).find(a => a.id === appId);
-            if (app) {
-                let fileUrl = 'https://placehold.co/400x250/png?text=' + encodeURIComponent(docName);
-                if (fileInput.files && fileInput.files[0]) {
-                    fileUrl = URL.createObjectURL(fileInput.files[0]);
+            const submitButton = e.submitter || e.currentTarget.querySelector('button[type="submit"]');
+            if (submitButton?.disabled) return;
+            if (submitButton) submitButton.disabled = true;
+            try {
+                const appId = document.getElementById('attachmentAppId').value;
+                const docName = document.getElementById('attachmentDocName').value.trim();
+                const fileInput = document.getElementById('attachmentFileInput');
+                const file = fileInput.files && fileInput.files[0];
+                if (!docName && !file) {
+                    window.App.showToast('اكتب اسم المستند أو اختر ملفاً', 'error');
+                    return;
                 }
 
+                const app = (window.App.Store.get('applications') || []).find(a => a.id === appId);
+                if (!app) {
+                    window.App.showToast('طلب التقديم غير موجود', 'error');
+                    return;
+                }
+
+                let fileUrl = 'https://placehold.co/400x250/png?text=' + encodeURIComponent(docName || file.name);
+                if (file) {
+                    const validation = window.App.Security.validateFile(file);
+                    if (!validation.ok) {
+                        window.App.showToast(validation.error, 'error');
+                        return;
+                    }
+                    fileUrl = await window.App.Security.fileToStorableUrl(file, fileUrl);
+                }
+
+                const attachmentName = docName || file.name;
                 app.attachments = app.attachments || [];
                 app.attachments.push({
-                    name: docName,
-                    url: fileUrl,
+                    name: attachmentName,
+                    originalName: file ? file.name : '',
+                    url: window.App.Security.safeUrl(fileUrl, 'https://placehold.co/400x250/png'),
                     uploadedAt: new Date().toLocaleDateString('ar-EG')
                 });
 
-                window.App.Store.logAudit('رفع مستند', `تمت إضافة مستند (${docName}) لطلب #${app.id}`);
+                window.App.Store.logAudit('رفع مستند', `تمت إضافة مستند (${attachmentName}) لطلب #${app.id}`);
                 window.App.Store.save();
                 window.App.showToast('تمت إضافة المستند بنجاح', 'success');
                 this.closeAddAttachmentModal();
                 if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
+            } catch (error) {
+                window.App.showToast(error.message || 'تعذر حفظ المرفق', 'error');
+            } finally {
+                if (submitButton) submitButton.disabled = false;
             }
         },
 
@@ -773,32 +824,8 @@
 
             const apps = window.App.Store.get('applications') || [];
             const comps = window.App.Store.get('competitions') || [];
-            const q = (this.searchQuery || '').trim().toLowerCase();
             const filter = this.selectedFilter;
             const compFilter = this.selectedCompetitionId;
-
-            // تصفية الطلبات
-            const filteredApps = apps.filter(a => {
-                if (compFilter !== 'all' && a.competitionId !== compFilter) return false;
-
-                if (filter === 'review' && a.status !== 'قيد مراجعة الدفع') return false;
-                if (filter === 'in_progress' && (
-                    a.status !== 'جاري التنفيذ' && 
-                    a.status !== 'تم عمل الحساب - بانتظار القبول' && 
-                    a.status !== 'مطلوب أوراق المرحلة التالية' && 
-                    a.status !== 'بانتظار الحضور للدفع بالمكتبة'
-                )) return false;
-                if (filter === 'completed' && a.status !== 'مكتمل') return false;
-
-                if (q) {
-                    const matchName = (a.clientName || '').toLowerCase().includes(q);
-                    const matchNat = (a.nationalId || '').includes(q);
-                    const matchPhone = (a.phone || '').includes(q);
-                    const matchId = (a.id || '').toLowerCase().includes(q);
-                    return matchName || matchNat || matchPhone || matchId;
-                }
-                return true;
-            });
 
             // إحصائيات سريعة
             const pendingReviewCount = apps.filter(a => a.status === 'قيد مراجعة الدفع').length;
@@ -815,20 +842,20 @@
 
                     <!-- شريط الإحصائيات والإجراء الرئيسي -->
                     <div class="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl p-4">
-                        <div class="flex items-center gap-6 text-xs">
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs flex-1">
                             <div>
                                 <span class="text-slate-400 block text-[11px]">إجمالي التقديمات</span>
                                 <span class="text-base font-bold font-mono text-slate-900">${apps.length}</span>
                             </div>
-                            <div class="border-r border-slate-200 pr-6">
+                            <div class="sm:border-r sm:border-slate-200 sm:pr-3">
                                 <span class="text-slate-400 block text-[11px]">قيد المراجعة</span>
                                 <span class="text-base font-bold font-mono text-amber-800">${pendingReviewCount}</span>
                             </div>
-                            <div class="border-r border-slate-200 pr-6">
+                            <div class="sm:border-r sm:border-slate-200 sm:pr-3">
                                 <span class="text-slate-400 block text-[11px]">جاري التنفيذ والمتابعة</span>
                                 <span class="text-base font-bold font-mono text-blue-800">${inProgressCount}</span>
                             </div>
-                            <div class="border-r border-slate-200 pr-6">
+                            <div class="sm:border-r sm:border-slate-200 sm:pr-3">
                                 <span class="text-slate-400 block text-[11px]">مكتمل</span>
                                 <span class="text-base font-bold font-mono text-emerald-800">${completedCount}</span>
                             </div>
@@ -847,37 +874,37 @@
                         
                         <!-- التبويبات حسب الحالة -->
                         <div class="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
-                            <button onclick="window.App.Applications.setFilter('all')" class="px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'all' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            <button onclick="window.App.Applications.setFilter('all')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'all' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 الكل (${apps.length})
                             </button>
-                            <button onclick="window.App.Applications.setFilter('review')" class="px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'review' ? 'bg-amber-800 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            <button onclick="window.App.Applications.setFilter('review')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'review' ? 'bg-amber-800 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 قيد مراجعة الدفع (${pendingReviewCount})
                             </button>
-                            <button onclick="window.App.Applications.setFilter('in_progress')" class="px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'in_progress' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            <button onclick="window.App.Applications.setFilter('in_progress')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'in_progress' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 جاري المتابعة (${inProgressCount})
                             </button>
-                            <button onclick="window.App.Applications.setFilter('completed')" class="px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'completed' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                            <button onclick="window.App.Applications.setFilter('completed')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'completed' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 مكتمل (${completedCount})
                             </button>
                         </div>
 
                         <!-- بحث وفلتر المسابقة -->
-                        <div class="flex items-center gap-2 flex-1 sm:flex-initial min-w-[260px]">
+                        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                             <!-- اختيار المسابقة -->
-                            <select onchange="window.App.Applications.setCompFilter(this.value)" class="p-1.5 bg-slate-50 border border-slate-200 rounded text-xs text-slate-700 focus:outline-none">
+                            <select onchange="window.App.Applications.setCompFilter(this.value)" class="w-full sm:w-auto p-1.5 bg-slate-50 border border-slate-200 rounded text-xs text-slate-700 focus:outline-none">
                                 <option value="all">كل المسابقات</option>
                                 ${comps.map(c => `
-                                    <option value="${c.id}" ${compFilter === c.id ? 'selected' : ''}>${c.title}</option>
+                                    <option value="${esc(safeId(c.id))}" ${compFilter === c.id ? 'selected' : ''}>${esc(c.title)}</option>
                                 `).join('')}
                             </select>
 
                             <!-- خانة البحث مع الحفاظ على الـ Focus -->
-                            <div class="relative flex-1">
+                            <div class="relative w-full sm:flex-1 sm:min-w-[220px]">
                                 <span class="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 pointer-events-none">
                                     <i class="fa-solid fa-magnifying-glass text-xs"></i>
                                 </span>
-                                <input type="text" id="appSearchInput" placeholder="بحث بالاسم، الرقم القومي، أو الكود..."
-                                    value="${this.searchQuery}"
+                                <input type="text" id="appSearchInput" placeholder="بحث بالاسم، الإيميل، التليفون، المسابقة، أو الكود..."
+                                    value="${esc(this.searchQuery)}"
                                     oninput="window.App.Applications.onSearchInput(this.value)"
                                     class="w-full pr-8 pl-3 py-1.5 bg-slate-50 border border-slate-200 rounded text-xs focus:bg-white focus:outline-none focus:border-[#1E40AF] transition">
                             </div>
@@ -889,7 +916,7 @@
                     <div id="appsListContainer" class="space-y-2.5"></div>
 
                     <!-- نافذة تفاصيل الطلب والعميل الشاملة (Modal) -->
-                    <div id="appDetailsModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50 overflow-y-auto">
+                    <div id="appDetailsModal" class="fixed inset-0 bg-slate-900/50 hidden items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
                         <div class="bg-white rounded-xl max-w-4xl w-full p-5 sm:p-6 border border-slate-200 shadow-xl my-6 max-h-[90vh] overflow-y-auto">
                             <div class="flex items-center justify-between pb-3 mb-2 border-b border-slate-100">
                                 <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -905,8 +932,8 @@
                     </div>
 
                     <!-- نافذة إنشاء تقديم جديد داخل المكتبة (Modal - UC-03) -->
-                    <div id="newApplicationModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
-                        <div class="bg-white rounded-xl max-w-lg w-full p-5 sm:p-6 border border-slate-200 shadow-xl">
+                    <div id="newApplicationModal" class="fixed inset-0 bg-slate-900/50 hidden items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+                        <div class="bg-white rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 border border-slate-200 shadow-xl">
                             <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
                                 <div class="flex items-center gap-2">
                                     <div class="w-7 h-7 rounded bg-slate-100 text-slate-800 flex items-center justify-center text-xs">
@@ -923,7 +950,7 @@
                                 <div>
                                     <label class="block font-semibold text-slate-700 mb-1">اختر المسابقة أو المعهد *</label>
                                     <select id="newAppCompSelect" onchange="window.App.Applications.onCompSelectChange(this.value)" class="w-full p-2 bg-slate-50 border border-slate-200 rounded text-xs text-slate-900 focus:outline-none focus:border-slate-800 font-semibold">
-                                        ${comps.map(c => `<option value="${c.id}">${c.title}</option>`).join('')}
+                                        ${comps.map(c => `<option value="${esc(safeId(c.id))}">${esc(c.title)}</option>`).join('')}
                                     </select>
                                 </div>
 
@@ -985,7 +1012,7 @@
                                 </div>
 
                                 <!-- الحساب الحكومي المبدئي (اختياري) -->
-                                <div class="grid grid-cols-2 gap-2">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <div>
                                         <label class="block text-[10px] text-slate-500 mb-0.5">إيميل الحساب الحكومي</label>
                                         <input type="text" id="newAppGovEmail" placeholder="اختياري"
@@ -1011,8 +1038,8 @@
                     </div>
 
                     <!-- نافذة تعديل بيانات الحساب الحكومي (Modal - بديل prompt) -->
-                    <div id="govAccountModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
-                        <div class="bg-white rounded-xl max-w-sm w-full p-5 border border-slate-200 shadow-xl">
+                    <div id="govAccountModal" class="fixed inset-0 bg-slate-900/50 hidden items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+                        <div class="bg-white rounded-xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 border border-slate-200 shadow-xl">
                             <div class="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
                                 <h4 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                                     <i class="fa-solid fa-lock text-slate-500"></i>
@@ -1045,8 +1072,8 @@
                     </div>
 
                     <!-- نافذة تفعيل المرحلة التالية (Modal - بديل prompt - UC-04) -->
-                    <div id="advanceStageModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
-                        <div class="bg-white rounded-xl max-w-sm w-full p-5 border border-slate-200 shadow-xl">
+                    <div id="advanceStageModal" class="fixed inset-0 bg-slate-900/50 hidden items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+                        <div class="bg-white rounded-xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 border border-slate-200 shadow-xl">
                             <div class="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
                                 <h4 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                                     <i class="fa-solid fa-arrow-turn-down text-slate-500"></i>
@@ -1092,8 +1119,8 @@
                     </div>
 
                     <!-- نافذة رفع مستند للطلب (Modal - بديل prompt - FR-2.5) -->
-                    <div id="appAttachmentModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
-                        <div class="bg-white rounded-xl max-w-sm w-full p-5 border border-slate-200 shadow-xl">
+                    <div id="appAttachmentModal" class="fixed inset-0 bg-slate-900/50 hidden items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+                        <div class="bg-white rounded-xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 border border-slate-200 shadow-xl">
                             <div class="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
                                 <h4 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                                     <i class="fa-solid fa-paperclip text-slate-500"></i>
@@ -1167,11 +1194,11 @@
             if (!container) return;
 
             const apps = window.App.Store.get('applications') || [];
-            const q = (this.searchQuery || '').trim().toLowerCase();
+            const q = this.searchQuery || '';
             const filter = this.selectedFilter;
             const compFilter = this.selectedCompetitionId;
 
-            const filteredApps = apps.filter(a => {
+            const filteredByStatusAndCompetition = apps.filter(a => {
                 if (compFilter !== 'all' && a.competitionId !== compFilter) return false;
                 if (filter === 'review' && a.status !== 'قيد مراجعة الدفع') return false;
                 if (filter === 'in_progress' && (
@@ -1181,16 +1208,13 @@
                     a.status !== 'بانتظار الحضور للدفع بالمكتبة'
                 )) return false;
                 if (filter === 'completed' && a.status !== 'مكتمل') return false;
-
-                if (q) {
-                    const matchName = (a.clientName || '').toLowerCase().includes(q);
-                    const matchNat = (a.nationalId || '').includes(q);
-                    const matchPhone = (a.phone || '').includes(q);
-                    const matchId = (a.id || '').toLowerCase().includes(q);
-                    return matchName || matchNat || matchPhone || matchId;
-                }
                 return true;
             });
+            const filteredApps = window.App.Search.filterAndSort(
+                filteredByStatusAndCompetition,
+                q,
+                a => [a.id, a.clientName, a.phone, a.email, a.nationalId, a.competitionTitle, a.currentStageName, a.status]
+            );
 
             if (filteredApps.length === 0) {
                 container.innerHTML = `
@@ -1207,32 +1231,32 @@
                 const isDone = app.status === 'مكتمل';
                 const cleanPhone = (app.phone || '').replace(/[^0-9]/g, '');
                 const waNumber = cleanPhone.startsWith('0') ? '2' + cleanPhone : cleanPhone;
-                const waLink = waNumber ? `https://wa.me/${waNumber}?text=${encodeURIComponent(`بخصوص تقديمك على (${app.competitionTitle}):\n${app.lastMessage}`)}` : '#';
+                const waLink = window.App.Security.safeUrl(waNumber ? `https://wa.me/${waNumber}?text=${encodeURIComponent(`بخصوص تقديمك على (${app.competitionTitle}):\n${app.lastMessage}`)}` : '#', '#');
 
                 return `
                     <div class="bg-white border border-slate-200 rounded-xl p-4 hover:border-slate-400 transition text-xs space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
                             <div class="flex items-center gap-2.5">
-                                <span class="font-mono font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">#${app.id}</span>
-                                <h3 class="font-bold text-slate-900 text-sm">${app.competitionTitle}</h3>
+                                <span class="font-mono font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">#${esc(app.id)}</span>
+                                <h3 class="font-bold text-slate-900 text-sm">${esc(app.competitionTitle)}</h3>
                                 <span class="text-[11px] px-2 py-0.5 rounded font-semibold border ${
                                     isDone ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
                                     isPending ? 'bg-amber-50 text-amber-800 border-amber-200' :
                                     'bg-blue-50 text-blue-800 border-blue-200'
                                 }">
-                                    ${app.status}
+                                    ${esc(app.status)}
                                 </span>
                             </div>
 
                             <div class="flex items-center gap-2">
                                 ${isPending ? `
-                                    <button onclick="window.App.Applications.confirmPayment('${app.id}')"
+                                    <button onclick="window.App.Applications.confirmPayment('${safeId(app.id)}')"
                                         class="bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-semibold py-1.5 px-3 rounded-lg text-xs transition flex items-center gap-1.5 shadow-xs">
                                         <i class="fa-solid fa-check text-xs"></i>
                                         <span>تأكيد التحويل</span>
                                     </button>
                                 ` : ''}
-                                <button onclick="window.App.Applications.showAppDetailsModal('${app.id}')"
+                                <button onclick="window.App.Applications.showAppDetailsModal('${safeId(app.id)}')"
                                     class="bg-slate-900 hover:bg-slate-800 text-white font-semibold py-1.5 px-3 rounded text-xs transition flex items-center gap-1.5 shadow-xs">
                                     <i class="fa-solid fa-eye text-xs"></i>
                                     <span>ملف الطلب والعميل</span>
@@ -1241,24 +1265,24 @@
                         </div>
 
                         <!-- بيانات سريعة عن الطلب -->
-                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
                             <div>
                                 <span class="text-slate-400 block">اسم العميل:</span>
-                                <span class="font-bold text-slate-900">${app.clientName}</span>
+                                <span class="font-bold text-slate-900">${esc(app.clientName)}</span>
                             </div>
                             <div>
                                 <span class="text-slate-400 block">رقم التليفون:</span>
-                                <span class="font-mono text-slate-800">${app.phone || 'بدون تليفون'}</span>
+                                <span class="font-mono text-slate-800">${esc(app.phone || 'بدون تليفون')}</span>
                             </div>
                             <div>
                                 <span class="text-slate-400 block">المرحلة الحالية:</span>
-                                <span class="font-semibold text-slate-800">${app.currentStageName}</span>
+                                <span class="font-semibold text-slate-800">${esc(app.currentStageName)}</span>
                             </div>
                             <div>
                                 <span class="text-slate-400 block">الماليات:</span>
                                 ${app.remainingDebt > 0 ? `
                                     <span class="inline-block text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded font-bold font-mono mt-0.5">
-                                        متبقي آجل: ${app.remainingDebt} ج.م
+                                        متبقي آجل: ${esc(app.remainingDebt)} ج.م
                                     </span>
                                 ` : `
                                     <span class="text-[10px] text-emerald-700 font-medium">خالص الرسوم</span>
@@ -1267,14 +1291,14 @@
                         </div>
 
                         <!-- شريط الرسالة الأخيرة -->
-                        <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
-                            <div class="truncate max-w-xl">
+                        <div class="pt-2 border-t border-slate-100 flex flex-wrap gap-2 items-center justify-between text-[11px] text-slate-600">
+                            <div class="min-w-0 flex-1 truncate max-w-xl">
                                 <span class="font-semibold text-slate-700">آخر إشعار للعميل:</span>
-                                <span class="text-slate-500 mr-1">${app.lastMessage || 'لا توجد رسائل مسجلة'}</span>
+                                <span class="text-slate-500 mr-1">${esc(app.lastMessage || 'لا توجد رسائل مسجلة')}</span>
                             </div>
                             <div class="flex items-center gap-2 shrink-0">
                                 ${cleanPhone ? `
-                                    <a href="${waLink}" target="_blank" class="text-emerald-700 hover:text-emerald-800 font-bold ml-2" title="محادثة واتساب">
+                                    <a href="${esc(waLink)}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 hover:text-emerald-800 font-bold ml-2" title="محادثة واتساب">
                                         <i class="fa-brands fa-whatsapp text-sm"></i>
                                     </a>
                                 ` : ''}
@@ -1287,13 +1311,19 @@
         },
 
         setFilter: function (filter) {
-            this.selectedFilter = filter;
-            this.render();
+            const validFilters = ['all', 'review', 'in_progress', 'appointment', 'completed'];
+            if (validFilters.indexOf(filter) === -1) return;
+
+            const comp = encodeURIComponent(this.selectedCompetitionId || 'all');
+            window.App.router.navigate(`#/admin/applications?filter=${encodeURIComponent(filter)}&comp=${comp}`);
         },
 
         setCompFilter: function (compId) {
-            this.selectedCompetitionId = compId;
-            this.render();
+            const validCompIds = (window.App.Store.get('competitions') || []).map(comp => comp.id);
+            if (compId !== 'all' && validCompIds.indexOf(compId) === -1) return;
+
+            const filter = encodeURIComponent(this.selectedFilter || 'all');
+            window.App.router.navigate(`#/admin/applications?filter=${filter}&comp=${encodeURIComponent(compId)}`);
         }
     };
 

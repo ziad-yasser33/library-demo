@@ -38,6 +38,15 @@
         showNewCvModal: function () {
             const modal = document.getElementById('newCvModal');
             if (modal) {
+                ['newCvClientId', 'newCvClientSearch', 'newCvClientName', 'newCvPhone'].forEach(id => {
+                    const field = document.getElementById(id);
+                    if (field) field.value = '';
+                });
+                const results = document.getElementById('newCvClientResults');
+                if (results) {
+                    results.innerHTML = '';
+                    results.classList.add('hidden');
+                }
                 const settings = window.App.Store.get('settings') || {};
                 const priceInput = document.getElementById('newCvTotalPrice');
                 const depositInput = document.getElementById('newCvDeposit');
@@ -46,6 +55,42 @@
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
             }
+        },
+
+        onNewCvClientSearch: function (query) {
+            const results = document.getElementById('newCvClientResults');
+            if (!results) return;
+            const clients = window.App.Store.get('clients') || [];
+            const matches = window.App.Search.filterAndSort(clients, query, client => [
+                client.name, client.phone, client.email, client.nationalId
+            ]).slice(0, 8);
+
+            results.innerHTML = matches.map(client => `
+                <button type="button" onclick="window.App.CV.selectExistingClientForNewCv('${esc(safeId(client.id))}')"
+                    class="w-full text-right p-2 border-b border-slate-100 last:border-b-0 hover:bg-blue-50 transition">
+                    <span class="block font-semibold text-slate-800">${esc(client.name)}</span>
+                    <span class="block text-[10px] text-slate-500">${esc(client.phone || 'بدون تليفون')} ${client.email ? `• ${esc(client.email)}` : ''}</span>
+                </button>
+            `).join('');
+            results.classList.toggle('hidden', matches.length === 0 || !String(query || '').trim());
+        },
+
+        selectExistingClientForNewCv: function (clientId) {
+            const client = (window.App.Store.get('clients') || []).find(item => safeId(item.id) === safeId(clientId));
+            if (!client) return;
+            const clientIdField = document.getElementById('newCvClientId');
+            const nameField = document.getElementById('newCvClientName');
+            const phoneField = document.getElementById('newCvPhone');
+            if (clientIdField) clientIdField.value = client.id;
+            if (nameField) nameField.value = client.name || '';
+            if (phoneField) phoneField.value = client.phone || '';
+            document.getElementById('newCvClientResults')?.classList.add('hidden');
+            window.App.showToast('تم اختيار ملف العميل المسجل', 'success');
+        },
+
+        clearNewCvClientSelection: function () {
+            const clientId = document.getElementById('newCvClientId');
+            if (clientId) clientId.value = '';
         },
 
         closeNewCvModal: function () {
@@ -79,6 +124,7 @@
                 const order = window.App.Store.createCvOrder({
                     clientName,
                     phone,
+                    clientId: document.getElementById('newCvClientId')?.value || null,
                     lang,
                     totalPrice,
                     depositPaid: deposit,
@@ -99,8 +145,22 @@
                     if (paymentMethod === 'كاش') {
                         shift.applicationsCash = (shift.applicationsCash || 0) + deposit;
                         shift.expectedCash = (shift.expectedCash || 0) + deposit;
+                        window.App.Store.recordShiftMovement({
+                            type: 'cv_deposit_collected',
+                            label: `تحصيل عربون CV - ${order.clientName}`,
+                            method: paymentMethod,
+                            cashDelta: deposit,
+                            refId: order.id
+                        });
                     } else if (paymentMethod === 'فودافون كاش' || paymentMethod === 'إنستا باي') {
                         shift.walletsTotal = (shift.walletsTotal || 0) + deposit;
+                        window.App.Store.recordShiftMovement({
+                            type: 'cv_deposit_collected',
+                            label: `تحصيل عربون CV - ${order.clientName}`,
+                            method: paymentMethod,
+                            walletDelta: deposit,
+                            refId: order.id
+                        });
                     }
                     window.App.Store.save();
                 }
@@ -110,6 +170,20 @@
                 this.render();
             } catch (err) {
                 window.App.showToast(err.message, 'error');
+            }
+        },
+
+        // بدء تنفيذ طلب السيرة الذي سيُدفع نقداً عند الحضور
+        startCashOrder: function (orderId) {
+            const order = (window.App.Store.get('cvOrders') || []).find(item => item.id === orderId);
+            if (!order || !['بانتظار الحضور للدفع بالمكتبة', 'بانتظار الدفع'].includes(order.status)) return;
+            try {
+                window.App.Store.updateCvStatus(orderId, 'جاري التنفيذ');
+                window.App.showToast('تم بدء تنفيذ طلب الـ CV، ويُحصّل المتبقي عند الاستلام', 'success');
+                this.render();
+                if (this.activeCvModalId) this.renderExecutionModalContent(this.activeCvModalId);
+            } catch (error) {
+                window.App.showToast(error.message || 'تعذر بدء تنفيذ طلب الـ CV', 'error');
             }
         },
 
@@ -195,7 +269,12 @@
                     </div>
 
                     <!-- أزرار الحالة السريعة -->
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        ${['بانتظار الحضور للدفع بالمكتبة', 'بانتظار الدفع'].includes(order.status) ? `
+                            <button onclick="window.App.CV.startCashOrder('${safeId(order.id)}')" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-1.5 px-3 rounded text-xs transition">
+                                بدء التنفيذ (دفع بالمكتبة)
+                            </button>
+                        ` : ''}
                         ${order.status === 'قيد المراجعة' ? `
                             <button onclick="window.App.CV.confirmPayment('${safeId(order.id)}')" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-1.5 px-3 rounded text-xs transition">
                                 تأكيد استلام العربون وبدء العمل
@@ -350,7 +429,8 @@
             const orders = window.App.Store.get('cvOrders') || [];
             const filter = this.selectedFilter;
 
-            const reviewCount = orders.filter(o => o.status === 'قيد المراجعة').length;
+            const cashWaitingStatuses = ['بانتظار الحضور للدفع بالمكتبة', 'بانتظار الدفع'];
+            const reviewCount = orders.filter(o => o.status === 'قيد المراجعة' || cashWaitingStatuses.includes(o.status)).length;
             const inProgressCount = orders.filter(o => o.status === 'جاري التنفيذ').length;
             const readyCount = orders.filter(o => o.status === 'جاهز للاستلام').length;
 
@@ -448,15 +528,22 @@
                             </div>
 
                             <form onsubmit="window.App.CV.handleCreateCv(event)" class="space-y-3 text-xs">
+                                <input type="hidden" id="newCvClientId">
+                                <div class="relative">
+                                    <label for="newCvClientSearch" class="block font-semibold text-slate-600 mb-1">اختيار عميل مسجّل سابقاً (بحث بالاسم أو التليفون)</label>
+                                    <input type="search" id="newCvClientSearch" oninput="window.App.CV.onNewCvClientSearch(this.value)" autocomplete="off" placeholder="اكتب اسم العميل أو رقم التليفون..."
+                                        class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs focus:outline-none focus:border-blue-700">
+                                    <div id="newCvClientResults" class="hidden absolute inset-x-0 top-full z-20 mt-1 max-h-36 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg"></div>
+                                </div>
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1">اسم العميل *</label>
-                                        <input type="text" id="newCvClientName" placeholder="مثال: طارق حسام الدين" required
+                                        <input type="text" id="newCvClientName" oninput="window.App.CV.clearNewCvClientSelection()" placeholder="مثال: طارق حسام الدين" required
                                             class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs focus:outline-none focus:border-slate-800">
                                     </div>
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1">رقم التليفون *</label>
-                                        <input type="tel" id="newCvPhone" placeholder="012XXXXXXXX" required
+                                        <input type="tel" id="newCvPhone" oninput="window.App.CV.clearNewCvClientSelection()" placeholder="012XXXXXXXX" required
                                             class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono focus:outline-none focus:border-slate-800">
                                     </div>
                                 </div>
@@ -577,7 +664,7 @@
             const filter = this.selectedFilter;
 
             const filteredByStatus = orders.filter(o => {
-                if (filter === 'review' && o.status !== 'قيد المراجعة') return false;
+                if (filter === 'review' && o.status !== 'قيد المراجعة' && !['بانتظار الحضور للدفع بالمكتبة', 'بانتظار الدفع'].includes(o.status)) return false;
                 if (filter === 'in_progress' && o.status !== 'جاري التنفيذ') return false;
                 if (filter === 'ready' && o.status !== 'جاهز للاستلام') return false;
                 if (filter === 'delivered' && o.status !== 'تم التسليم') return false;
@@ -600,7 +687,8 @@
             }
 
             container.innerHTML = filtered.map(order => {
-                const isPending = order.status === 'قيد المراجعة';
+                const isCashWaiting = ['بانتظار الحضور للدفع بالمكتبة', 'بانتظار الدفع'].includes(order.status);
+                const isPending = order.status === 'قيد المراجعة' || isCashWaiting;
                 const isReady = order.status === 'جاهز للاستلام';
                 const isDelivered = order.status === 'تم التسليم';
 
@@ -657,7 +745,12 @@
                                 <span>شاشة التنفيذ والنسخ</span>
                             </button>
 
-                            ${isPending ? `
+                            ${isCashWaiting ? `
+                                <button onclick="window.App.CV.startCashOrder('${safeId(order.id)}')"
+                                    class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-1.5 px-3 rounded text-xs transition">
+                                    بدء التنفيذ (دفع بالمكتبة)
+                                </button>
+                            ` : isPending ? `
                                 <button onclick="window.App.CV.confirmPayment('${safeId(order.id)}')"
                                     class="bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-semibold py-1.5 px-3 rounded text-xs transition flex items-center gap-1">
                                     <i class="fa-solid fa-check text-xs"></i>
@@ -667,6 +760,11 @@
                                 <button onclick="window.App.CV.settleRemainingAndDeliver('${safeId(order.id)}')"
                                     class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-1.5 px-3 rounded text-xs transition">
                                     تحصيل الباقي وتسليم
+                                </button>
+                            ` : isReady ? `
+                                <button onclick="window.App.CV.settleRemainingAndDeliver('${safeId(order.id)}')"
+                                    class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-1.5 px-3 rounded text-xs transition">
+                                    تسليم للعميل
                                 </button>
                             ` : ''}
                         </div>

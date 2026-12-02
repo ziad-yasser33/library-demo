@@ -192,6 +192,25 @@
             const fawryTot = currentShift.fawryRemittanceTotal || 0;
             const expectedCash = currentShift.expectedCash || 0;
             const walletsTot = currentShift.walletsTotal || 0;
+            const ledger = Array.isArray(currentShift.ledger) ? currentShift.ledger : [];
+            const movementTypeLabels = {
+                opening_float: 'عهدة بداية',
+                sale: 'بيع كاشير',
+                sale_void: 'إلغاء / مرتجع فاتورة',
+                application_payment: 'تحصيل تقديم',
+                application_stage_payment: 'تحصيل مرحلة تقديم',
+                application_payment_confirmed: 'تأكيد تحويل تقديم',
+                application_debt_payment: 'تحصيل آجل تقديم',
+                client_debt_payment: 'سداد مديونية عميل',
+                cv_payment_confirmed: 'تأكيد عربون CV',
+                cv_deposit_collected: 'تحصيل عربون CV',
+                cv_balance_payment: 'تحصيل باقي CV',
+                expense: 'مصروف درج',
+                fawry_remittance: 'توريد فوري'
+            };
+            const ledgerCashTotal = ledger.reduce((sum, movement) => sum + (Number(movement.cashDelta) || 0), 0);
+            const ledgerDifference = ledgerCashTotal - (Number(expectedCash) || 0);
+            const ledgerMatchesExpected = Math.abs(ledgerDifference) < 0.01;
 
             container.innerHTML = `
                 <div class="space-y-5">
@@ -265,6 +284,65 @@
                         </div>
                     </div>
 
+                    <!-- كشف تفصيلي يطابق أثر كل حركة مع الكاش المتوقع -->
+                    <section class="bg-white border border-slate-200 rounded-xl p-4 space-y-3" aria-label="كشف حركة الدرج التفصيلي">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                            <div>
+                                <h4 class="text-sm font-bold text-slate-900">كشف حركة الدرج التفصيلي (إثبات تطابق الحسابات)</h4>
+                                <span class="text-[11px] text-slate-500">${esc(ledger.length)} حركة مسجلة في الوردية</span>
+                            </div>
+                            ${ledger.length === 0 ? `
+                                <span class="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-semibold text-slate-600">كشف الحركات غير متاح لهذه الوردية القديمة؛ ستظهر الحركات الجديدة هنا فور تسجيلها.</span>
+                            ` : ledgerMatchesExpected ? `
+                                <span class="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-800">متطابق مع الكاش المتوقع</span>
+                            ` : `
+                                <span class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-bold text-rose-800">فرق الكشف عن الكاش المتوقع: ${esc(ledgerDifference.toFixed(2))} ج.م</span>
+                            `}
+                        </div>
+
+                        ${ledger.length === 0 ? '' : `
+                            <div class="max-h-72 overflow-x-auto overflow-y-auto rounded-lg border border-slate-200">
+                                <table class="w-full min-w-[760px] text-right text-xs">
+                                    <thead class="sticky top-0 bg-slate-50 text-slate-500">
+                                        <tr class="border-b border-slate-200">
+                                            <th class="p-2.5 font-semibold">الوقت</th>
+                                            <th class="p-2.5 font-semibold">نوع العملية والبيان</th>
+                                            <th class="p-2.5 font-semibold">طريقة الدفع</th>
+                                            <th class="p-2.5 text-left font-semibold">حركة الكاش بالدرج</th>
+                                            <th class="p-2.5 text-left font-semibold">حركة المحافظ</th>
+                                            <th class="p-2.5 font-semibold">المستخدم</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        ${ledger.map(movement => {
+                                            const cashDelta = Number(movement.cashDelta) || 0;
+                                            const walletDelta = Number(movement.walletDelta) || 0;
+                                            const signedAmount = value => value > 0 ? `+${value.toFixed(2)}` : value < 0 ? `-${Math.abs(value).toFixed(2)}` : '0.00';
+                                            return `
+                                                <tr class="hover:bg-slate-50">
+                                                    <td class="p-2.5 whitespace-nowrap text-slate-600 font-mono">${esc(movement.timestamp || '')}</td>
+                                                    <td class="p-2.5 min-w-[220px]">
+                                                        <span class="font-bold text-slate-800">${esc(movementTypeLabels[movement.type] || movement.type || 'حركة')}</span>
+                                                        <span class="block mt-0.5 text-slate-600">${esc(movement.label || '')}</span>
+                                                        ${movement.refId ? `<span class="block mt-0.5 text-[10px] text-slate-400 font-mono">مرجع: ${esc(movement.refId)}</span>` : ''}
+                                                    </td>
+                                                    <td class="p-2.5 whitespace-nowrap text-slate-700">${esc(movement.method || '—')}</td>
+                                                    <td class="p-2.5 text-left whitespace-nowrap font-mono font-bold ${cashDelta > 0 ? 'text-emerald-700' : cashDelta < 0 ? 'text-rose-700' : 'text-slate-500'}">${esc(signedAmount(cashDelta))} ج.م</td>
+                                                    <td class="p-2.5 text-left whitespace-nowrap font-mono font-bold text-blue-700">${esc(signedAmount(walletDelta))} ج.م</td>
+                                                    <td class="p-2.5 whitespace-nowrap text-slate-600">${esc(movement.user || '')}</td>
+                                                </tr>
+                                            `;
+                                        }).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="flex flex-wrap justify-between gap-2 text-[11px]">
+                                <span class="text-slate-500">صافي حركات الكاش في الكشف: <strong class="font-mono text-slate-800">${esc(ledgerCashTotal.toFixed(2))} ج.م</strong></span>
+                                <span class="text-slate-500">الكاش المتوقع في الوردية: <strong class="font-mono text-slate-800">${esc(Number(expectedCash).toFixed(2))} ج.م</strong></span>
+                            </div>
+                        `}
+                    </section>
+
                     <!-- 3. قسمين متجاورين: توريدات فوري + المصروفات اليومية -->
                     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
                         
@@ -286,7 +364,7 @@
                                     <label class="block text-[11px] font-semibold text-slate-700 mb-1">ربط بطلب التقديم (اختياري)</label>
                                     <select id="fawryAppSelect" class="w-full p-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800">
                                         <option value="">-- حركة مستقلة / غير مربوطة بطلب --</option>
-                                        ${apps.slice(0, 8).map(a => `
+                                        ${apps.map(a => `
                                             <option value="${esc(safeId(a.id))}">#${esc(a.id)} - ${esc(a.clientName)} (${esc(a.competitionTitle)})</option>
                                         `).join('')}
                                     </select>

@@ -316,20 +316,50 @@
             if (!left.length) return right.length;
             if (!right.length) return left.length;
 
-            let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+            const distances = Array.from(
+                { length: left.length + 1 },
+                () => Array(right.length + 1).fill(0)
+            );
+            for (let leftIndex = 0; leftIndex <= left.length; leftIndex++) {
+                distances[leftIndex][0] = leftIndex;
+            }
+            for (let rightIndex = 0; rightIndex <= right.length; rightIndex++) {
+                distances[0][rightIndex] = rightIndex;
+            }
+
             for (let leftIndex = 1; leftIndex <= left.length; leftIndex++) {
-                const current = [leftIndex];
                 for (let rightIndex = 1; rightIndex <= right.length; rightIndex++) {
                     const substitutionCost = left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1;
-                    current[rightIndex] = Math.min(
-                        current[rightIndex - 1] + 1,
-                        previous[rightIndex] + 1,
-                        previous[rightIndex - 1] + substitutionCost
+                    distances[leftIndex][rightIndex] = Math.min(
+                        distances[leftIndex - 1][rightIndex] + 1,
+                        distances[leftIndex][rightIndex - 1] + 1,
+                        distances[leftIndex - 1][rightIndex - 1] + substitutionCost
                     );
+
+                    if (leftIndex > 1 && rightIndex > 1 &&
+                        left[leftIndex - 1] === right[rightIndex - 2] &&
+                        left[leftIndex - 2] === right[rightIndex - 1]) {
+                        distances[leftIndex][rightIndex] = Math.min(
+                            distances[leftIndex][rightIndex],
+                            distances[leftIndex - 2][rightIndex - 2] + 1
+                        );
+                    }
                 }
-                previous = current;
             }
-            return previous[right.length];
+            return distances[left.length][right.length];
+        },
+
+        isWordSubsequence: function (token, word) {
+            const normalizedToken = String(token || '');
+            const normalizedWord = String(word || '');
+            if (!normalizedToken) return true;
+
+            let tokenIndex = 0;
+            for (const character of normalizedWord) {
+                if (character === normalizedToken[tokenIndex]) tokenIndex++;
+                if (tokenIndex === normalizedToken.length) return true;
+            }
+            return false;
         },
 
         scoreMatch: function (query, fields) {
@@ -359,7 +389,7 @@
                         return;
                     }
 
-                    const words = field.split(' ').filter(Boolean);
+                    const words = field.split(/[\s()\[\]\-_\/،,]+/).filter(Boolean);
                     if (words.some(word => word.startsWith(token))) {
                         bestScore = Math.max(bestScore, 650);
                         return;
@@ -373,8 +403,25 @@
                         return;
                     }
 
-                    const maxDistance = token.length >= 7 ? 2 : (token.length >= 4 ? 1 : 0);
-                    if (maxDistance && words.some(word => this.levenshtein(token, word) <= maxDistance)) {
+                    const isNumericToken = /^\d+$/.test(token);
+                    if (isNumericToken) return;
+
+                    const hasSubsequenceMatch = words.some(word => {
+                        if (token.length === 2) {
+                            return word[0] === token[0] && word.length <= 5 && this.isWordSubsequence(token, word);
+                        }
+                        return token.length >= 3 && this.isWordSubsequence(token, word);
+                    });
+                    if (hasSubsequenceMatch) {
+                        bestScore = Math.max(bestScore, 300);
+                        return;
+                    }
+
+                    const maxDistance = token.length >= 7 ? 2 : (token.length >= 3 ? 1 : 0);
+                    const fuzzyWords = token.length === 3
+                        ? words.filter(word => word.length >= 3 && word.length <= 5)
+                        : words;
+                    if (maxDistance && fuzzyWords.some(word => this.levenshtein(token, word) <= maxDistance)) {
                         bestScore = Math.max(bestScore, 200);
                     }
                 });
@@ -413,6 +460,27 @@
                 throw new Error(`${label} يجب أن تكون بين ${min} و${max}`);
             }
             return number;
+        },
+
+        getLocalIsoDate: function (dateObj = new Date()) {
+            const date = dateObj instanceof Date ? dateObj : new Date(dateObj);
+            if (!Number.isFinite(date.getTime())) return '';
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        },
+
+        extractIsoDate: function (record) {
+            if (!record || typeof record !== 'object') return '';
+            if (typeof record.isoDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(record.isoDate)) return record.isoDate;
+            const raw = record.timestamp || record.createdAt || record.date || '';
+            const normalized = window.App.Search.normalize(raw).replace(/[\u200e\u200f]/g, '');
+            let match = normalized.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+            if (match) return `${match[1]}-${String(match[2]).padStart(2, '0')}-${String(match[3]).padStart(2, '0')}`;
+            match = normalized.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+            if (match) return `${match[3]}-${String(match[2]).padStart(2, '0')}-${String(match[1]).padStart(2, '0')}`;
+            return '';
         },
 
         init: function () {
@@ -509,7 +577,8 @@
                 action: action,
                 details: details,
                 user: user,
-                timestamp: timeStr
+                timestamp: timeStr,
+                isoDate: this.getLocalIsoDate()
             };
             this.data.auditLogs.unshift(logEntry);
             if (this.data.auditLogs.length > 200) {
@@ -521,13 +590,73 @@
         // تسجيل الدخول
         loginUser: function (userId) {
             const user = this.data.users.find(u => u.id === userId);
-            if (user) {
+            if (user && user.active !== false) {
                 this.data.currentUser = user;
                 this.logAudit('تسجيل دخول', `قام ${user.name} بالدخول للنظام`);
                 this.save();
                 return user;
             }
             return null;
+        },
+
+        createUser: function ({ name, username, role = 'employee', pin, phone = '' }) {
+            const cleanName = String(name || '').trim();
+            const cleanUsername = String(username || '').trim().toLowerCase();
+            const cleanPhone = String(phone || '').trim();
+            if (!cleanName) throw new Error('اسم الموظف مطلوب');
+            if (!/^[a-z0-9_.]{3,24}$/.test(cleanUsername)) throw new Error('اسم المستخدم يجب أن يتكون من 3 إلى 24 حرفاً إنجليزياً صغيراً أو رقماً أو _ أو .');
+            if ((this.data.users || []).some(user => String(user.username || '').toLowerCase() === cleanUsername)) throw new Error('اسم المستخدم مستخدم بالفعل');
+            if (!['admin', 'employee'].includes(role)) throw new Error('صلاحية المستخدم غير صالحة');
+            if (!/^\d{4,8}$/.test(String(pin || ''))) throw new Error('رقم PIN يجب أن يتكون من 4 إلى 8 أرقام');
+            const user = {
+                id: `user_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                name: cleanName,
+                username: cleanUsername,
+                role,
+                pin: String(pin),
+                phone: cleanPhone,
+                active: true
+            };
+            this.data.users = this.data.users || [];
+            this.data.users.push(user);
+            this.logAudit('إضافة مستخدم', `تمت إضافة المستخدم ${user.name} (${user.username}) بصلاحية ${role === 'admin' ? 'أدمن' : 'موظف'}`);
+            this.save();
+            return user;
+        },
+
+        updateUser: function (userId, { name, role, phone, pin, active } = {}) {
+            const user = (this.data.users || []).find(item => item.id === userId);
+            if (!user) throw new Error('حساب المستخدم غير موجود');
+            const nextRole = role === undefined ? user.role : role;
+            const nextActive = active === undefined ? user.active !== false : Boolean(active);
+            if (!['admin', 'employee'].includes(nextRole)) throw new Error('صلاحية المستخدم غير صالحة');
+            const currentUser = this.data.currentUser;
+            if (currentUser && currentUser.id === userId && (nextActive === false || (user.role === 'admin' && nextRole !== 'admin'))) {
+                throw new Error('لا يمكن للأدمن المسجل إيقاف حسابه أو تخفيض صلاحيته');
+            }
+            const activeAdmins = (this.data.users || []).filter(item => item.role === 'admin' && item.active !== false).length;
+            if (user.role === 'admin' && user.active !== false && (nextActive === false || nextRole !== 'admin') && activeAdmins <= 1) {
+                throw new Error('لا يمكن إيقاف أو تخفيض صلاحية آخر أدمن نشط');
+            }
+            if (name !== undefined) {
+                const cleanName = String(name || '').trim();
+                if (!cleanName) throw new Error('اسم الموظف مطلوب');
+                user.name = cleanName;
+            }
+            if (phone !== undefined) user.phone = String(phone || '').trim();
+            if (pin !== undefined && String(pin).trim() !== '') {
+                if (!/^\d{4,8}$/.test(String(pin).trim())) throw new Error('رقم PIN يجب أن يتكون من 4 إلى 8 أرقام');
+                user.pin = String(pin).trim();
+            }
+            user.role = nextRole;
+            user.active = nextActive;
+            if (currentUser && currentUser.id === userId) {
+                currentUser.name = user.name;
+                currentUser.phone = user.phone;
+            }
+            this.logAudit('تحديث حساب موظف', `تم تحديث حساب المستخدم ${user.name} (${user.username})؛ الصلاحية ${user.role === 'admin' ? 'أدمن' : 'موظف'}، والحالة ${user.active === false ? 'موقوف' : 'نشط'}`);
+            this.save();
+            return user;
         },
 
         // تسجيل الخروج
@@ -537,6 +666,28 @@
                 this.data.currentUser = null;
                 this.save();
             }
+        },
+
+        recordShiftMovement: function ({ type, label, method, cashDelta = 0, walletDelta = 0, refId = '' }) {
+            const currentShift = this.data.currentShift;
+            if (!currentShift || currentShift.status !== 'open') return null;
+            currentShift.ledger = currentShift.ledger || [];
+
+            const now = new Date();
+            const timestamp = now.toLocaleDateString('ar-EG') + ' ' + now.toLocaleTimeString('ar-EG');
+            const movement = {
+                id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+                timestamp,
+                type: String(type || ''),
+                label: String(label || ''),
+                method: String(method || ''),
+                cashDelta: Number(cashDelta) || 0,
+                walletDelta: Number(walletDelta) || 0,
+                refId: String(refId || ''),
+                user: this.data.currentUser?.name || 'النظام'
+            };
+            currentShift.ledger.unshift(movement);
+            return movement;
         },
 
         // فتح وردية جديدة
@@ -564,12 +715,20 @@
                 expensesTotal: 0,
                 walletsTotal: 0,
                 expectedCash: validatedStartFloat,
+                ledger: [],
                 actualCash: null,
                 variance: 0,
                 status: 'open'
             };
 
             this.data.currentShift = newShift;
+            this.recordShiftMovement({
+                type: 'opening_float',
+                label: 'عهدة بداية الوردية',
+                method: 'كاش',
+                cashDelta: validatedStartFloat,
+                refId: shiftId
+            });
             this.logAudit('فتح وردية', `تم فتح وردية ${shiftType} رقم ${shiftId} بعهدة ${startFloat} ج.م بواسطة ${currentUser.name}`);
             this.save();
             return newShift;
@@ -634,7 +793,8 @@
                 remainingDebt,
                 clientId: saleData.clientId || null,
                 clientName: saleData.clientName || null,
-                timestamp: timeStr
+                timestamp: timeStr,
+                isoDate: this.getLocalIsoDate()
             };
 
             // 1. خصم كمية الأدوات المكتبية من المخزن (تجاهل خدمات التصوير والطباعة الورقية - FR-1.3)
@@ -656,6 +816,18 @@
                 }
             }
 
+            if (sale.paidAmount > 0) {
+                const isWalletPayment = sale.paymentMethod === 'فودافون كاش' || sale.paymentMethod === 'إنستا باي';
+                this.recordShiftMovement({
+                    type: 'sale',
+                    label: `بيع POS - فاتورة #${sale.id}`,
+                    method: sale.paymentMethod,
+                    cashDelta: isWalletPayment ? 0 : sale.paidAmount,
+                    walletDelta: isWalletPayment ? sale.paidAmount : 0,
+                    refId: sale.id
+                });
+            }
+
             // 3. إذا كان هناك متبقي آجل مربوط بعميل، نسجله كمديونية على العميل
             if (sale.remainingDebt > 0 && sale.clientId) {
                 const client = this.data.clients.find(c => c.id === sale.clientId);
@@ -674,6 +846,65 @@
                 `فاتورة #${sale.id} بقيمة ${sale.total} ج.م [${sale.paymentMethod}] بواسطة ${currentUser.name}`
             );
 
+            this.save();
+            return sale;
+        },
+
+        // إلغاء فاتورة من الوردية المفتوحة مع عكس المخزون والحسابات المالية
+        voidSale: function (saleId) {
+            const currentUser = this.data.currentUser;
+            const currentShift = this.data.currentShift;
+            if (!currentUser) throw new Error('يجب تسجيل الدخول أولاً');
+            if (!currentShift || currentShift.status !== 'open') throw new Error('لا توجد وردية مفتوحة');
+
+            const sale = (this.data.sales || []).find(item => item.id === saleId);
+            if (!sale || sale.shiftId !== currentShift.id) {
+                throw new Error('يمكن إلغاء فواتير الوردية المفتوحة الحالية فقط');
+            }
+            if (sale.voided === true) throw new Error('تم إلغاء هذه الفاتورة مسبقاً');
+
+            sale.voided = true;
+            sale.voidedAt = new Date().toLocaleString('ar-EG');
+            sale.voidedBy = currentUser.name;
+
+            (sale.items || []).forEach(item => {
+                const product = (this.data.products || []).find(entry => entry.id === item.id);
+                if (!product || item.isService || product.isService) return;
+                product.stock = (Number(product.stock) || 0) + (Number(item.qty) || 0);
+            });
+
+            const paidAmount = Math.max(0, Number(sale.paidAmount) || 0);
+            if (paidAmount > 0 && ['كاش', 'آجل', 'دفع جزئي', 'آجل / جزئي'].includes(sale.paymentMethod)) {
+                currentShift.cashSales = Math.max(0, (Number(currentShift.cashSales) || 0) - paidAmount);
+                currentShift.expectedCash = (Number(currentShift.expectedCash) || 0) - paidAmount;
+                this.recordShiftMovement({
+                    type: 'sale_void',
+                    label: `إلغاء / مرتجع فاتورة #${sale.id}`,
+                    method: sale.paymentMethod,
+                    cashDelta: -paidAmount,
+                    refId: sale.id
+                });
+            } else if (paidAmount > 0 && ['فودافون كاش', 'إنستا باي'].includes(sale.paymentMethod)) {
+                currentShift.walletsTotal = Math.max(0, (Number(currentShift.walletsTotal) || 0) - paidAmount);
+                this.recordShiftMovement({
+                    type: 'sale_void',
+                    label: `إلغاء / مرتجع فاتورة #${sale.id}`,
+                    method: sale.paymentMethod,
+                    walletDelta: -paidAmount,
+                    refId: sale.id
+                });
+            }
+
+            const remainingDebt = Math.max(0, Number(sale.remainingDebt) || 0);
+            if (remainingDebt > 0 && sale.clientId) {
+                const client = (this.data.clients || []).find(item => item.id === sale.clientId);
+                if (client) client.totalDebt = Math.max(0, (Number(client.totalDebt) || 0) - remainingDebt);
+            }
+
+            this.logAudit(
+                'إلغاء فاتورة (مرتجع)',
+                `تم إلغاء الفاتورة #${sale.id} بقيمة ${sale.total} ج.م بواسطة ${currentUser.name}`
+            );
             this.save();
             return sale;
         },
@@ -846,12 +1077,15 @@
                 paidAmount: paidAmount,
                 totalPaidHistory: (appData.status === 'قيد مراجعة الدفع' || (!appData.status && paidAmount < stagePrice)) ? 0 : paidAmount,
                 stagePayments: (appData.status === 'قيد مراجعة الدفع' || (!appData.status && paidAmount < stagePrice)) ? [] : [
-                    { stageId: appData.stageId || 1, stageName: appData.stageName || 'المرحلة الأولى', price: stagePrice, paid: paidAmount, date: timeStr }
+                    { stageId: appData.stageId || 1, stageName: appData.stageName || 'المرحلة الأولى', price: stagePrice, paid: paidAmount, date: timeStr, isoDate: this.getLocalIsoDate() }
                 ],
                 remainingDebt: remainingDebt,
                 paymentMethod: appData.paymentMethod || 'كاش',
                 fawryFee: 0,
                 fawryDone: false,
+                receivedPapersByStage: {},
+                nextAppointmentDate: '',
+                nextAppointmentNote: '',
                 govEmail: appData.govEmail || (client ? client.govUsername : ''),
                 govPassword: appData.govPassword || (client ? client.govPasswordEncrypted : ''),
                 lastMessage: appData.lastMessage || 'تم استلام طلب التقديم وبدء الإجراءات',
@@ -860,7 +1094,8 @@
                     name: String(attachment.name || ''),
                     url: Security.safeUrl(attachment.url, '')
                 })),
-                createdAt: timeStr
+                createdAt: timeStr,
+                isoDate: this.getLocalIsoDate()
             };
 
             // إذا تم سداد كاش داخل وردية مفتوحة (فقط إذا لم يكن الطلب أونلاين بانتظار مراجعة الدفع)
@@ -868,8 +1103,16 @@
                 if (newApp.paymentMethod === 'كاش') {
                     currentShift.applicationsCash = (currentShift.applicationsCash || 0) + paidAmount;
                     currentShift.expectedCash = (currentShift.expectedCash || 0) + paidAmount;
+                    this.recordShiftMovement({
+                        type: 'application_payment', label: `تحصيل تقديم - ${newApp.clientName}`,
+                        method: newApp.paymentMethod, cashDelta: paidAmount, refId: appId
+                    });
                 } else if (newApp.paymentMethod === 'فودافون كاش' || newApp.paymentMethod === 'إنستا باي') {
                     currentShift.walletsTotal = (currentShift.walletsTotal || 0) + paidAmount;
+                    this.recordShiftMovement({
+                        type: 'application_payment', label: `تحصيل تقديم - ${newApp.clientName}`,
+                        method: newApp.paymentMethod, walletDelta: paidAmount, refId: appId
+                    });
                 }
             }
 
@@ -894,6 +1137,51 @@
             return newApp;
         },
 
+        toggleApplicationPaper: function (appId, stageId, paperName, isReceived) {
+            const app = (this.data.applications || []).find(item => item.id === appId);
+            if (!app) throw new Error('طلب التقديم غير موجود');
+
+            const stageKey = 'stage_' + Number(stageId);
+            app.receivedPapersByStage = app.receivedPapersByStage || {};
+            const receivedPapers = Array.isArray(app.receivedPapersByStage[stageKey])
+                ? app.receivedPapersByStage[stageKey]
+                : [];
+            const normalizedPaperName = String(paperName || '');
+
+            if (isReceived === true) {
+                if (!receivedPapers.includes(normalizedPaperName)) receivedPapers.push(normalizedPaperName);
+            } else {
+                app.receivedPapersByStage[stageKey] = receivedPapers.filter(name => name !== normalizedPaperName);
+            }
+            if (isReceived === true) app.receivedPapersByStage[stageKey] = receivedPapers;
+
+            this.logAudit(
+                'مراجعة أوراق تقديم',
+                `تم ${isReceived === true ? 'استلام' : 'إلغاء استلام'} الورقة (${normalizedPaperName}) للمرحلة ${Number(stageId)} بطلب #${app.id}`
+            );
+            this.save();
+            return app;
+        },
+
+        updateApplicationAppointment: function (appId, appointmentDate, appointmentNote) {
+            const app = (this.data.applications || []).find(item => item.id === appId);
+            if (!app) throw new Error('طلب التقديم غير موجود');
+
+            const normalizedDate = appointmentDate == null ? '' : String(appointmentDate);
+            if (normalizedDate !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(normalizedDate)) {
+                throw new Error('صيغة تاريخ الميعاد غير صحيحة');
+            }
+
+            app.nextAppointmentDate = normalizedDate;
+            app.nextAppointmentNote = String(appointmentNote || '').trim().slice(0, 160);
+            this.logAudit(
+                'تحديث موعد تقديم',
+                `${normalizedDate ? `تم تحديد موعد ${normalizedDate}` : 'تم مسح موعد'} للطلب #${app.id}${app.nextAppointmentNote ? ` — ${app.nextAppointmentNote}` : ''}`
+            );
+            this.save();
+            return app;
+        },
+
         // تحديث مرحلة التقديم (الانتقال للمرحلة التالية - FR-2.2, FR-2.3, UC-04)
         advanceApplicationStage: function (appId, nextStage, paidAmount, paymentMethod) {
             const app = this.data.applications.find(a => a.id === appId);
@@ -916,7 +1204,8 @@
                 stageName: nextStage.name,
                 price: stagePrice,
                 paid: paid,
-                date: new Date().toLocaleDateString('ar-EG')
+                date: new Date().toLocaleDateString('ar-EG'),
+                isoDate: this.getLocalIsoDate()
             });
             app.remainingDebt = previousDebt + debt;
             app.paymentMethod = paymentMethod || 'كاش';
@@ -928,8 +1217,16 @@
                 if (paymentMethod === 'كاش') {
                     currentShift.applicationsCash = (currentShift.applicationsCash || 0) + paid;
                     currentShift.expectedCash = (currentShift.expectedCash || 0) + paid;
+                    this.recordShiftMovement({
+                        type: 'application_stage_payment', label: `تحصيل مرحلة - ${app.clientName}`,
+                        method: paymentMethod, cashDelta: paid, refId: app.id
+                    });
                 } else if (paymentMethod === 'فودافون كاش' || paymentMethod === 'إنستا باي') {
                     currentShift.walletsTotal = (currentShift.walletsTotal || 0) + paid;
+                    this.recordShiftMovement({
+                        type: 'application_stage_payment', label: `تحصيل مرحلة - ${app.clientName}`,
+                        method: paymentMethod, walletDelta: paid, refId: app.id
+                    });
                 }
             }
 
@@ -984,7 +1281,8 @@
                 stageName: app.currentStageName,
                 price: app.stagePrice,
                 paid: app.paidAmount,
-                date: new Date().toLocaleDateString('ar-EG')
+                date: new Date().toLocaleDateString('ar-EG'),
+                isoDate: this.getLocalIsoDate()
             });
 
             const currentShift = this.data.currentShift;
@@ -992,8 +1290,16 @@
                 if (app.paymentMethod === 'كاش') {
                     currentShift.applicationsCash = (currentShift.applicationsCash || 0) + app.paidAmount;
                     currentShift.expectedCash = (currentShift.expectedCash || 0) + app.paidAmount;
+                    this.recordShiftMovement({
+                        type: 'application_payment_confirmed', label: `تأكيد تحصيل تقديم - ${app.clientName}`,
+                        method: app.paymentMethod, cashDelta: app.paidAmount, refId: app.id
+                    });
                 } else {
                     currentShift.walletsTotal = (currentShift.walletsTotal || 0) + app.paidAmount;
+                    this.recordShiftMovement({
+                        type: 'application_payment_confirmed', label: `تأكيد تحصيل تقديم - ${app.clientName}`,
+                        method: app.paymentMethod, walletDelta: app.paidAmount, refId: app.id
+                    });
                 }
             }
 
@@ -1081,7 +1387,8 @@
                     courses: '',
                     skills: ''
                 },
-                createdAt: timeStr
+                createdAt: timeStr,
+                isoDate: this.getLocalIsoDate()
             };
 
             this.data.cvOrders.unshift(newOrder);
@@ -1104,8 +1411,16 @@
                 if (order.paymentMethod === 'كاش') {
                     currentShift.applicationsCash = (currentShift.applicationsCash || 0) + order.depositPaid;
                     currentShift.expectedCash = (currentShift.expectedCash || 0) + order.depositPaid;
+                    this.recordShiftMovement({
+                        type: 'cv_payment_confirmed', label: `اعتماد عربون CV - ${order.clientName}`,
+                        method: order.paymentMethod, cashDelta: order.depositPaid, refId: order.id
+                    });
                 } else if (order.paymentMethod === 'فودافون كاش' || order.paymentMethod === 'إنستا باي') {
                     currentShift.walletsTotal = (currentShift.walletsTotal || 0) + order.depositPaid;
+                    this.recordShiftMovement({
+                        type: 'cv_payment_confirmed', label: `اعتماد عربون CV - ${order.clientName}`,
+                        method: order.paymentMethod, walletDelta: order.depositPaid, refId: order.id
+                    });
                 }
             }
 
@@ -1143,6 +1458,10 @@
             if (remaining > 0 && currentShift && currentShift.status === 'open') {
                 currentShift.applicationsCash = (currentShift.applicationsCash || 0) + remaining;
                 currentShift.expectedCash = (currentShift.expectedCash || 0) + remaining;
+                this.recordShiftMovement({
+                    type: 'cv_balance_payment', label: `تحصيل باقي CV - ${order.clientName}`,
+                    method: 'كاش', cashDelta: remaining, refId: order.id
+                });
             }
 
             this.logAudit(
@@ -1173,14 +1492,19 @@
                 title: expData.title.trim(),
                 amount: amount,
                 user: this.data.currentUser?.name || 'الموظف',
-                timestamp: timeStr
+                timestamp: timeStr,
+                isoDate: this.getLocalIsoDate()
             };
 
             this.data.expenses.unshift(newExp);
 
             // خصم من رصيد الكاش المتوقع وإضافته لإجمالي المصروفات
             currentShift.expensesTotal = (currentShift.expensesTotal || 0) + amount;
-            currentShift.expectedCash = Math.max(0, (currentShift.expectedCash || 0) - amount);
+            currentShift.expectedCash = (currentShift.expectedCash || 0) - amount;
+            this.recordShiftMovement({
+                type: 'expense', label: `${newExp.category} - ${newExp.title}`,
+                method: 'كاش', cashDelta: -amount, refId: newExp.id
+            });
 
             this.logAudit('تسجيل مصروف', `تم سحب ${amount} ج.م لبند (${newExp.category} - ${newExp.title}) من الدرج`);
             this.save();
@@ -1204,7 +1528,8 @@
                 clientName: remitData.clientName || 'عميل فوري',
                 serviceName: remitData.serviceName || 'رسوم جهات حكومية',
                 amount: amount,
-                timestamp: timeStr
+                timestamp: timeStr,
+                isoDate: this.getLocalIsoDate()
             };
 
             this.data.fawryRemittances.unshift(newRemittance);
@@ -1220,7 +1545,11 @@
 
             // يخصم تلقائياً من رصيد الدرج النقدي
             currentShift.fawryRemittanceTotal = (currentShift.fawryRemittanceTotal || 0) + amount;
-            currentShift.expectedCash = Math.max(0, (currentShift.expectedCash || 0) - amount);
+            currentShift.expectedCash = (currentShift.expectedCash || 0) - amount;
+            this.recordShiftMovement({
+                type: 'fawry_remittance', label: newRemittance.serviceName,
+                method: 'كاش', cashDelta: -amount, refId: newRemittance.id
+            });
 
             this.logAudit('توريد فوري حكومي', `تم سداد وتوريد فوري بقيمة ${amount} ج.م لـ (${newRemittance.serviceName})`);
             this.save();
@@ -1360,6 +1689,108 @@
             return prod;
         },
 
+        recordClientDebtPayment: function (clientId, amount, paymentMethod = 'كاش', note = '') {
+            const client = (this.data.clients || []).find(item => item.id === clientId);
+            if (!client) throw new Error('العميل غير موجود');
+            const currentDebt = Number(client.totalDebt) || 0;
+            if (currentDebt <= 0) throw new Error('لا توجد مديونية مستحقة على هذا العميل');
+            const paid = this.assertValidNumber(amount, { min: 0.5, max: currentDebt, label: 'مبلغ التحصيل' });
+            const allowedMethods = ['كاش', 'فودافون كاش', 'إنستا باي'];
+            if (!allowedMethods.includes(paymentMethod)) throw new Error('طريقة التحصيل غير صالحة');
+
+            const matchesClient = item =>
+                (item.clientId && item.clientId === client.id) ||
+                (client.email && item.email && String(item.email).toLowerCase().trim() === String(client.email).toLowerCase().trim()) ||
+                (client.phone && item.phone === client.phone) ||
+                (client.nationalId && item.nationalId === client.nationalId);
+            let remainingToAllocate = paid;
+            const applications = (this.data.applications || [])
+                .filter(app => matchesClient(app) && (Number(app.remainingDebt) || 0) > 0)
+                .slice()
+                .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+
+            applications.forEach(app => {
+                if (remainingToAllocate <= 0) return;
+                const outstanding = Math.max(0, Number(app.remainingDebt) || 0);
+                const alloc = Math.min(remainingToAllocate, outstanding);
+                app.paidAmount = (Number(app.paidAmount) || 0) + alloc;
+                app.totalPaidHistory = (Number(app.totalPaidHistory) || 0) + alloc;
+                app.remainingDebt = Math.max(0, Number((outstanding - alloc).toFixed(2)));
+                if (alloc > 0) {
+                    app.stagePayments = app.stagePayments || [];
+                    app.stagePayments.push({
+                        stageId: app.currentStageId,
+                        stageName: 'سداد آجل - ' + (app.currentStageName || ''),
+                        price: 0,
+                        paid: alloc,
+                        date: new Date().toLocaleDateString('ar-EG'),
+                        isoDate: this.getLocalIsoDate()
+                    });
+                }
+                remainingToAllocate = Math.max(0, Number((remainingToAllocate - alloc).toFixed(2)));
+            });
+
+            const sales = (this.data.sales || [])
+                .filter(sale => !sale.voided && sale.clientId === client.id && (Number(sale.remainingDebt) || 0) > 0)
+                .slice()
+                .sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')));
+            sales.forEach(sale => {
+                if (remainingToAllocate <= 0) return;
+                const outstanding = Math.max(0, Number(sale.remainingDebt) || 0);
+                const alloc = Math.min(remainingToAllocate, outstanding);
+                sale.remainingDebt = Math.max(0, Number((outstanding - alloc).toFixed(2)));
+                sale.paidAmount = (Number(sale.paidAmount) || 0) + alloc;
+                remainingToAllocate = Math.max(0, Number((remainingToAllocate - alloc).toFixed(2)));
+            });
+
+            client.totalDebt = Math.max(0, Number((currentDebt - paid).toFixed(2)));
+            const shift = this.data.currentShift;
+            if (shift && shift.status === 'open') {
+                if (paymentMethod === 'كاش') {
+                    shift.applicationsCash = (Number(shift.applicationsCash) || 0) + paid;
+                    shift.expectedCash = (Number(shift.expectedCash) || 0) + paid;
+                    this.recordShiftMovement({ type: 'client_debt_payment', label: `تحصيل آجل - ${client.name}`, method: paymentMethod, cashDelta: paid, refId: client.id });
+                } else {
+                    shift.walletsTotal = (Number(shift.walletsTotal) || 0) + paid;
+                    this.recordShiftMovement({ type: 'client_debt_payment', label: `تحصيل آجل - ${client.name}`, method: paymentMethod, walletDelta: paid, refId: client.id });
+                }
+            }
+
+            const now = new Date();
+            const timestamp = now.toLocaleDateString('ar-EG') + ' ' + now.toLocaleTimeString('ar-EG');
+            client.debtPayments = client.debtPayments || [];
+            client.debtPayments.unshift({
+                id: `debtpay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                amount: paid,
+                method: paymentMethod,
+                note: String(note || '').trim().slice(0, 140),
+                timestamp,
+                user: this.data.currentUser?.name || 'النظام'
+            });
+            this.logAudit('سداد آجل عميل', `تم تحصيل ${paid} ج.م من ${client.name} بطريقة ${paymentMethod}. المتبقي ${client.totalDebt} ج.م${note ? `؛ ${String(note).trim().slice(0, 140)}` : ''}`);
+            this.save();
+            return { client, paid, remainingDebt: client.totalDebt };
+        },
+
+        restockProduct: function (prodId, addedQty, newBuyPrice = null, note = '') {
+            const prod = (this.data.products || []).find(item => item.id === prodId);
+            if (!prod) throw new Error('الصنف غير موجود');
+            if (prod.isService) throw new Error('لا يمكن توريد كمية لصنف خدمي');
+            const qty = this.assertValidNumber(addedQty, { min: 1, max: 100000, label: 'الكمية الموردة' });
+            if (!Number.isInteger(qty)) throw new Error('الكمية الموردة يجب أن تكون عدداً صحيحاً');
+            let validatedBuyPrice = null;
+            if (newBuyPrice !== null && newBuyPrice !== undefined && String(newBuyPrice).trim() !== '') {
+                validatedBuyPrice = this.assertValidNumber(newBuyPrice, { min: 0, max: 1000000, label: 'سعر الشراء' });
+            }
+            const oldStock = Number(prod.stock) || 0;
+            prod.stock = oldStock + qty;
+            if (validatedBuyPrice !== null) prod.buyPrice = validatedBuyPrice;
+            const memo = String(note || '').trim().slice(0, 140);
+            this.logAudit('توريد مخزون', `تم توريد ${prod.name}: +${qty} قطعة، الرصيد ${oldStock} ← ${prod.stock}${validatedBuyPrice !== null ? `، سعر الشراء ${validatedBuyPrice} ج.م` : ''}${memo ? `، ملاحظة: ${memo}` : ''}`);
+            this.save();
+            return prod;
+        },
+
         // حذف صنف
         deleteProduct: function (prodId) {
             const idx = this.data.products.findIndex(p => p.id === prodId);
@@ -1394,12 +1825,16 @@
         },
 
         // حساب تقرير صافي الأرباح التفصيلي (FR-6.3 & UC-10)
-        getFinancialAnalytics: function () {
-            const sales = this.data.sales || [];
+        getFinancialAnalytics: function ({ fromDate = '', toDate = '' } = {}) {
+            const inRange = iso => {
+                if (!fromDate && !toDate) return true;
+                return !!iso && (!fromDate || iso >= fromDate) && (!toDate || iso <= toDate);
+            };
+            const sales = (this.data.sales || []).filter(sale => !sale.voided && inRange(this.extractIsoDate(sale)));
             const apps = this.data.applications || [];
-            const cvs = this.data.cvOrders || [];
-            const expenses = this.data.expenses || [];
-            const remittances = this.data.fawryRemittances || [];
+            const cvs = (this.data.cvOrders || []).filter(order => order.status !== 'قيد المراجعة' && inRange(this.extractIsoDate(order)));
+            const expenses = (this.data.expenses || []).filter(expense => inRange(this.extractIsoDate(expense)));
+            const remittances = (this.data.fawryRemittances || []).filter(item => inRange(this.extractIsoDate(item)));
             const products = this.data.products || [];
 
             // 1. أرباح الأدوات المكتبية = سعر البيع - سعر الشراء - الخصومات
@@ -1422,12 +1857,26 @@
             });
             // 1. أرباح المبيعات والخدمات (بعد خصم التخفيضات الممنوحة على الفواتير)
             let totalSalesAndPrintRevenue = stationeryProfit + printServicesRevenue;
-            let netSalesAndPrintProfit = Math.max(0, totalSalesAndPrintRevenue - totalSalesDiscounts);
+            let netSalesAndPrintProfit = totalSalesAndPrintRevenue - totalSalesDiscounts;
 
             // 2. صافي أتعاب التقديمات = إجمالي المحصل التراكمي من كل المراحل - توريدات فوري الحكومية
-            let totalAppsCollected = apps.reduce((sum, a) => sum + (a.totalPaidHistory !== undefined ? a.totalPaidHistory : (a.paidAmount || 0)), 0);
+            let totalAppsCollected = apps.reduce((sum, app) => {
+                const stagePayments = Array.isArray(app.stagePayments) ? app.stagePayments : [];
+                if (stagePayments.length) {
+                    const stagePaymentsTotal = stagePayments.reduce((stageSum, payment) => stageSum + (Number(payment.paid) || 0), 0);
+                    const collectedInRange = stagePayments.reduce((stageSum, payment) => {
+                        const iso = this.extractIsoDate(payment) || this.extractIsoDate(app);
+                        return stageSum + (inRange(iso) ? (Number(payment.paid) || 0) : 0);
+                    }, 0);
+                    const unloggedPaid = Math.max(0, (Number(app.totalPaidHistory) || 0) - stagePaymentsTotal);
+                    return sum + collectedInRange + (inRange(this.extractIsoDate(app)) ? unloggedPaid : 0);
+                }
+                const iso = this.extractIsoDate(app);
+                const collected = app.totalPaidHistory ?? app.paidAmount ?? 0;
+                return sum + (inRange(iso) ? (Number(collected) || 0) : 0);
+            }, 0);
             let totalFawryRemitted = remittances.reduce((sum, r) => sum + (r.amount || 0), 0);
-            let netAppsProfit = Math.max(0, totalAppsCollected - totalFawryRemitted);
+            let netAppsProfit = totalAppsCollected - totalFawryRemitted;
 
             // 3. إيرادات طلبات الـ CV (باستثناء الطلبات التي ما زالت قيد المراجعة ولم تُعتمد)
             let totalCvRevenue = cvs.filter(c => c.status !== 'قيد المراجعة').reduce((sum, c) => sum + (c.depositPaid || 0), 0);
@@ -1445,13 +1894,16 @@
                 stationeryProfit,
                 printServicesRevenue,
                 totalSalesDiscounts,
+                netSalesAndPrintProfit,
                 totalAppsCollected,
                 totalFawryRemitted,
                 netAppsProfit,
                 totalCvRevenue,
                 totalExpenses,
                 netTotalProfit,
-                totalMarketDebt
+                totalMarketDebt,
+                fromDate,
+                toDate
             };
         },
 

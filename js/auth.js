@@ -6,6 +6,7 @@
 (function () {
     window.App = window.App || {};
     const esc = value => window.App.Security.escapeHtml(value);
+    const safeId = value => window.App.Security.safeIdentifier(value);
 
     const Auth = {
         init: function () {
@@ -28,6 +29,9 @@
                 } else {
                     window.App.router.navigate(user.role === 'admin' ? 'admin' : 'pos');
                 }
+            } else {
+                const storedUser = (window.App.Store.get('users') || []).find(item => item.id === userId);
+                window.App.showToast(storedUser?.active === false ? 'هذا الحساب موقوف من قِبل الإدارة' : 'تعذر تسجيل الدخول بهذا الحساب', 'error');
             }
         },
 
@@ -37,9 +41,17 @@
             const pin = document.getElementById('loginPin').value.trim();
 
             const users = window.App.Store.get('users') || [];
-            const user = users.find(u => u.username === username && u.pin === pin);
+            const user = users.find(u => String(u.username || '').toLowerCase() === username.toLowerCase());
 
             if (user) {
+                if (user.active === false) {
+                    window.App.showToast('هذا الحساب موقوف من قِبل الإدارة', 'error');
+                    return;
+                }
+                if (user.pin !== pin) {
+                    window.App.showToast('بيانات الدخول غير صحيحة، تأكد من اسم المستخدم ورقم PIN', 'error');
+                    return;
+                }
                 this.quickLogin(user.id);
             } else {
                 window.App.showToast('بيانات الدخول غير صحيحة، تأكد من اسم المستخدم ورقم PIN', 'error');
@@ -192,6 +204,8 @@
 
             const currentUser = window.App.Store.get('currentUser');
             const currentShift = window.App.Store.get('currentShift');
+            const activeUsers = (window.App.Store.get('users') || []).filter(user => user.active !== false);
+            const activeUsernames = activeUsers.map(user => user.username).filter(Boolean).join('، ');
 
             if (currentUser) {
                 container.innerHTML = `
@@ -274,44 +288,15 @@
                         </div>
 
                         <div class="space-y-2">
-                            <button onclick="window.App.Auth.quickLogin('u1')" class="w-full text-right p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg flex items-center justify-between transition group">
-                                <div class="flex items-center gap-2.5">
-                                    <div class="w-7 h-7 rounded bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">
-                                        أ
+                            ${activeUsers.length ? activeUsers.map(user => `
+                                <button onclick="window.App.Auth.quickLogin('${safeId(user.id)}')" class="w-full text-right p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg flex items-center justify-between gap-2 transition group">
+                                    <div class="flex min-w-0 items-center gap-2.5">
+                                        <div class="w-7 h-7 shrink-0 rounded bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">${esc(String(user.name || '?').slice(0, 1))}</div>
+                                        <div class="min-w-0"><div class="font-semibold text-xs text-slate-900 truncate">${esc(user.name)}</div><div class="text-[11px] text-slate-500 truncate">${esc(user.username)} · ${user.role === 'admin' ? 'صاحب المكتبة' : 'موظف'}</div></div>
                                     </div>
-                                    <div>
-                                        <div class="font-semibold text-xs text-slate-900">أ. أحمد (صاحب المكتبة)</div>
-                                        <div class="text-[11px] text-slate-500">لوحة الإدارة، المخزن، والأرباح</div>
-                                    </div>
-                                </div>
-                                <i class="fa-solid fa-chevron-left text-slate-400 group-hover:text-slate-700 text-xs transition"></i>
-                            </button>
-
-                            <button onclick="window.App.Auth.quickLogin('u2')" class="w-full text-right p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg flex items-center justify-between transition group">
-                                <div class="flex items-center gap-2.5">
-                                    <div class="w-7 h-7 rounded bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">
-                                        ز
-                                    </div>
-                                    <div>
-                                        <div class="font-semibold text-xs text-slate-900">زياد فتحي (موظف صباحي)</div>
-                                        <div class="text-[11px] text-slate-500">كاشير POS وتقديمات - وردية 1</div>
-                                    </div>
-                                </div>
-                                <i class="fa-solid fa-chevron-left text-slate-400 group-hover:text-slate-700 text-xs transition"></i>
-                            </button>
-
-                            <button onclick="window.App.Auth.quickLogin('u3')" class="w-full text-right p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg flex items-center justify-between transition group">
-                                <div class="flex items-center gap-2.5">
-                                    <div class="w-7 h-7 rounded bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">
-                                        م
-                                    </div>
-                                    <div>
-                                        <div class="font-semibold text-xs text-slate-900">محمد صابر (موظف مسائي)</div>
-                                        <div class="text-[11px] text-slate-500">كاشير POS - وردية 2</div>
-                                    </div>
-                                </div>
-                                <i class="fa-solid fa-chevron-left text-slate-400 group-hover:text-slate-700 text-xs transition"></i>
-                            </button>
+                                    <i class="fa-solid fa-chevron-left shrink-0 text-slate-400 group-hover:text-slate-700 text-xs transition"></i>
+                                </button>
+                            `).join('') : '<p class="text-xs text-slate-400">لا توجد حسابات نشطة للدخول السريع.</p>'}
                         </div>
 
                         <div class="mt-4 pt-3 border-t border-slate-100">
@@ -335,14 +320,14 @@
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">اسم المستخدم</label>
                                 <input type="text" id="loginUsername" placeholder="مثال: admin أو zeyad" required
                                     class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-slate-800 focus:ring-1 focus:ring-slate-800 transition">
-                                <span class="text-[11px] text-slate-400 mt-1 block">الحسابات: admin, zeyad, mohamed</span>
+                                <span class="text-[11px] text-slate-400 mt-1 block">أسماء المستخدمين النشطين: ${esc(activeUsernames || 'لا توجد حسابات نشطة')}</span>
                             </div>
 
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">الرقم السري (PIN)</label>
                                 <input type="password" id="loginPin" placeholder="1234" required
                                     class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 font-mono tracking-wider focus:outline-none focus:border-slate-800 focus:ring-1 focus:ring-slate-800 transition">
-                                <span class="text-[11px] text-slate-400 mt-1 block">الرقم السري التجريبي للجميع: 1234</span>
+                                <span class="text-[11px] text-slate-400 mt-1 block">أدخل رقم PIN الذي حدّدته الإدارة لحسابك.</span>
                             </div>
 
                             <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-lg text-xs transition mt-2">

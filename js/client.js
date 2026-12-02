@@ -14,8 +14,12 @@
         session: null, // { email, clientId, client, isNew }
         activeTab: 'new_app', // 'my_apps', 'new_app', 'new_cv', 'contact'
         selectedCompId: null,
+        compSearchQuery: '',
+        selectedAppPaymentType: 'تحويل إلكتروني',
+        selectedCvPaymentType: 'تحويل إلكتروني',
         pendingOtpEmail: '',
         pendingOtpCode: '',
+        quickTrackedResult: null,
         suppressStoreRender: false,
 
         init: function () {
@@ -179,6 +183,7 @@
             this.session = null;
             this.pendingOtpEmail = '';
             this.pendingOtpCode = '';
+            this.quickTrackedResult = null;
             this.persistSession();
             window.App.showToast('تم تسجيل الخروج من بوابة العميل', 'info');
             this.setTab('my_apps');
@@ -194,6 +199,146 @@
             const route = tabRoutes[tab];
             if (route && window.App.router) {
                 window.App.router.navigate(route);
+            }
+        },
+
+        getActiveCompetitions: function () {
+            return (window.App.Store.get('competitions') || []).filter(competition => competition.active);
+        },
+
+        getCompetitionSearchFields: function (competition) {
+            return [
+                competition.title,
+                competition.category,
+                ...(competition.stages || []).map(stage => stage.name)
+            ];
+        },
+
+        getCompetitionOptionsHtml: function (competitions) {
+            const matches = window.App.Search.filterAndSort(
+                competitions,
+                this.compSearchQuery,
+                competition => this.getCompetitionSearchFields(competition)
+            );
+
+            return matches.length ? matches.map(competition => {
+                const stage1 = (competition.stages || [])[0] || { name: 'المرحلة الأولى', price: 100 };
+                const compId = safeId(competition.id);
+                const isSelected = competition.id === this.selectedCompId;
+                return `
+                    <button type="button" onclick="window.App.Client.selectCompetition('${esc(compId)}')"
+                        class="w-full text-right p-2.5 border rounded-lg transition ${isSelected ? 'border-blue-700 bg-blue-50 ring-1 ring-blue-200' : 'border-slate-200 bg-white hover:bg-slate-50'}">
+                        <span class="flex items-start justify-between gap-2">
+                            <span class="min-w-0">
+                                <span class="block font-bold text-slate-900">${esc(competition.title)}</span>
+                                <span class="block text-[10px] text-slate-500">${esc(competition.category || 'جهة غير محددة')}</span>
+                            </span>
+                            <span class="shrink-0 text-left text-[10px] text-slate-600">
+                                <span class="block font-bold">${esc(stage1.price ?? 100)} ج.م</span>
+                                <span class="block">${esc((competition.stages || []).length)} مراحل</span>
+                            </span>
+                        </span>
+                    </button>
+                `;
+            }).join('') : '<div class="p-3 text-center text-[11px] text-slate-500">لا توجد مسابقات مطابقة للبحث.</div>';
+        },
+
+        renderCompetitionOptions: function (competitions) {
+            const container = document.getElementById('portalCompListContainer');
+            if (container) container.innerHTML = this.getCompetitionOptionsHtml(competitions);
+        },
+
+        renderSelectedCompetitionDetails: function (competitions) {
+            const container = document.getElementById('portalSelectedCompDetails');
+            if (!container) return;
+            const competition = competitions.find(item => item.id === this.selectedCompId);
+            if (!competition) {
+                container.innerHTML = '<div class="text-[11px] text-slate-500">لا توجد مسابقة نشطة متاحة حالياً.</div>';
+                return;
+            }
+
+            const stage1 = (competition.stages || [])[0] || { name: 'المرحلة الأولى', price: 100, papers: [] };
+            const papers = Array.isArray(stage1.papers) ? stage1.papers : [];
+            container.innerHTML = `
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="font-bold text-slate-900">${esc(competition.title)} — ${esc(stage1.name || 'المرحلة الأولى')}</div>
+                        <div class="text-[11px] text-slate-600 mt-1">التكلفة: <strong>${esc(stage1.price ?? 100)} ج.م</strong></div>
+                    </div>
+                    <span class="rounded-full bg-blue-100 text-blue-800 px-2 py-1 text-[10px] font-bold">الأوراق المطلوبة</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5 mt-2">
+                    ${papers.length ? papers.map(paper => `<span class="rounded-full bg-white border border-slate-200 px-2 py-1 text-[10px] text-slate-700">${esc(paper)}</span>`).join('') : '<span class="text-[10px] text-slate-500">لا توجد أوراق محددة لهذه المرحلة.</span>'}
+                </div>
+            `;
+        },
+
+        onCompSearchInput: function (query) {
+            this.compSearchQuery = String(query ?? '');
+            this.renderCompetitionOptions(this.getActiveCompetitions());
+        },
+
+        selectCompetition: function (compId) {
+            const competitions = this.getActiveCompetitions();
+            const selected = competitions.find(competition => safeId(competition.id) === safeId(compId));
+            if (!selected) return;
+            this.selectedCompId = selected.id;
+            const hiddenSelect = document.getElementById('portalCompSelect');
+            if (hiddenSelect) hiddenSelect.value = safeId(selected.id);
+            this.renderCompetitionOptions(competitions);
+            this.renderSelectedCompetitionDetails(competitions);
+        },
+
+        copyPaymentInfo: async function (type) {
+            const settings = window.App.Store.get('settings') || {};
+            const values = {
+                vodafone: settings.vodafoneCashNumber || '01012345678',
+                instapay: settings.instaPayAddress || 'library@instapay'
+            };
+            const value = values[type];
+            if (!value) return;
+            try {
+                if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(String(value));
+                } else {
+                    const textarea = document.createElement('textarea');
+                    textarea.value = String(value);
+                    textarea.style.position = 'fixed';
+                    textarea.style.opacity = '0';
+                    document.body.appendChild(textarea);
+                    textarea.select();
+                    document.execCommand('copy');
+                    textarea.remove();
+                }
+                window.App.showToast('تم نسخ بيانات الدفع', 'success');
+            } catch (error) {
+                window.App.showToast('تعذر نسخ بيانات الدفع', 'error');
+            }
+        },
+
+        updatePaymentMethodUI: function () {
+            const appPayment = document.querySelector('input[name="portalPaymentType"]:checked')?.value;
+            if (appPayment) {
+                this.selectedAppPaymentType = appPayment;
+                const isTransfer = appPayment === 'تحويل إلكتروني';
+                document.getElementById('portalTransferDetailsBox')?.classList.toggle('hidden', !isTransfer);
+                document.getElementById('portalAppReceiptWrapper')?.classList.toggle('hidden', !isTransfer);
+                document.getElementById('portalCashNoticeBox')?.classList.toggle('hidden', isTransfer);
+            }
+
+            const cvPayment = document.querySelector('input[name="portalCvPaymentType"]:checked')?.value;
+            if (cvPayment) {
+                this.selectedCvPaymentType = cvPayment;
+                const isTransfer = cvPayment === 'تحويل إلكتروني';
+                document.getElementById('portalCvTransferDetailsBox')?.classList.toggle('hidden', !isTransfer);
+                document.getElementById('portalCvReceiptWrapper')?.classList.toggle('hidden', !isTransfer);
+                document.getElementById('portalCvCashNoticeBox')?.classList.toggle('hidden', isTransfer);
+                const summary = document.getElementById('portalCvDepositSummary');
+                if (summary) {
+                    const settings = window.App.Store.get('settings') || {};
+                    const deposit = isTransfer ? (settings.cvPrice || 80) * ((settings.cvDepositPercent || 50) / 100) : 0;
+                    summary.textContent = `${isTransfer ? 'العربون المطلوب' : 'العربون الآن'}: ${deposit} ج.م`;
+                }
             }
         },
 
@@ -323,6 +468,8 @@
             const experience = document.getElementById('portalCvExperience').value.trim();
             const skills = document.getElementById('portalCvSkills').value.trim();
             const settings = window.App.Store.get('settings') || {};
+            const paymentType = document.querySelector('input[name="portalCvPaymentType"]:checked')?.value || this.selectedCvPaymentType || 'تحويل إلكتروني';
+            const isOnlineTransfer = paymentType === 'تحويل إلكتروني';
 
             if (!clientName || !email || !phone) {
                 window.App.showToast('الاسم والبريد الإلكتروني ورقم التليفون مطلوبة', 'error');
@@ -342,7 +489,7 @@
             let client = null;
 
             const cvPrice = settings.cvPrice || 80;
-            const deposit = cvPrice * ((settings.cvDepositPercent || 50) / 100);
+            const deposit = isOnlineTransfer ? cvPrice * ((settings.cvDepositPercent || 50) / 100) : 0;
 
             const photoInput = document.getElementById('portalCvPhoto');
             let avatarUrl = '';
@@ -357,6 +504,22 @@
                 }
                 avatarFileName = photoFile.name;
                 avatarUrl = await window.App.Security.fileToStorableUrl(photoFile, 'https://placehold.co/200x200/png?text=Photo');
+            }
+
+            let transactionProof = '';
+            const receiptInput = document.getElementById('portalCvReceipt');
+            const receiptFile = isOnlineTransfer ? receiptInput?.files?.[0] : null;
+            if (receiptFile) {
+                const receiptValidation = window.App.Security.validateFile(receiptFile);
+                if (!receiptValidation.ok) {
+                    window.App.showToast(receiptValidation.error, 'error');
+                    if (submitButton) submitButton.disabled = false;
+                    return;
+                }
+                transactionProof = await window.App.Security.fileToStorableUrl(
+                    receiptFile,
+                    'https://placehold.co/300x500/png?text=Receipt'
+                );
             }
 
             if (shouldAuthenticate) {
@@ -378,10 +541,11 @@
                     lang: lang,
                     totalPrice: cvPrice,
                     depositPaid: deposit,
-                    paymentMethod: 'فودافون كاش',
-                    status: 'قيد المراجعة',
+                    paymentMethod: isOnlineTransfer ? 'فودافون كاش' : 'كاش',
+                    status: isOnlineTransfer ? 'قيد المراجعة' : 'بانتظار الحضور للدفع بالمكتبة',
                     avatarUrl: avatarUrl || undefined,
                     avatarFileName: avatarFileName || undefined,
+                    transactionProof: transactionProof || undefined,
                     data: {
                         title: title || 'لم يحدد',
                         education: education || 'لم يحدد',
@@ -713,19 +877,98 @@
                     </div>
                 </div>
 
-                <!-- صندوق ملاحظات حالات الاستخدام (UC-08) كمرجع للاختبار -->
-                <div class="w-full max-w-4xl mx-auto mt-4 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
-                    <div class="font-bold text-slate-900 mb-1 flex items-center gap-2">
-                        <i class="fa-solid fa-clipboard-check text-slate-600"></i>
-                        <span>مرجع اختبار حالة الاستخدام (UC-08: بوابة العميل والمتابعة):</span>
+                </div>
+            `;
+        },
+
+        handleQuickTrack: function (e) {
+            e.preventDefault();
+            const codeInput = document.getElementById('quickTrackCode');
+            const phoneInput = document.getElementById('quickTrackPhone');
+            const normalize = value => window.App.Search.normalize(value);
+            const normalizedCode = normalize(codeInput?.value).replace(/\s+/g, '');
+            const normalizedPhone = normalize(phoneInput?.value).replace(/\D/g, '');
+
+            const applications = window.App.Store.get('applications') || [];
+            const app = applications.find(item =>
+                normalize(item.id).replace(/\s+/g, '') === normalizedCode &&
+                normalize(item.phone).replace(/\D/g, '') === normalizedPhone
+            );
+            const cvOrders = window.App.Store.get('cvOrders') || [];
+            const cvOrder = app ? null : cvOrders.find(item =>
+                normalize(item.id).replace(/\s+/g, '') === normalizedCode &&
+                normalize(item.phone).replace(/\D/g, '') === normalizedPhone
+            );
+
+            const match = app || cvOrder;
+            if (!normalizedCode || !normalizedPhone || !match) {
+                this.quickTrackedResult = null;
+                this.render();
+                window.App.showToast('لم يتم العثور على طلب مطابق لهذا الكود ورقم التليفون', 'error');
+                return;
+            }
+
+            this.quickTrackedResult = { type: app ? 'app' : 'cv', id: match.id };
+            this.render();
+        },
+
+        clearQuickTrack: function () {
+            this.quickTrackedResult = null;
+            this.render();
+        },
+
+        renderQuickTrackedResult: function () {
+            if (!this.quickTrackedResult) return '';
+
+            const { type, id } = this.quickTrackedResult;
+            const item = type === 'app'
+                ? (window.App.Store.get('applications') || []).find(order => order.id === id)
+                : (window.App.Store.get('cvOrders') || []).find(order => order.id === id);
+            if (!item) {
+                return `
+                    <section class="w-full max-w-xl mx-auto mt-4 p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+                        <p class="text-slate-600">تعذر العثور على الطلب. ربما تم تحديث بياناته أو حذفه.</p>
+                        <button type="button" onclick="window.App.Client.clearQuickTrack()" class="mt-3 text-blue-700 font-semibold hover:underline">إخفاء النتيجة</button>
+                    </section>
+                `;
+            }
+
+            const isApplication = type === 'app';
+            const title = isApplication ? (item.competitionTitle || 'طلب تقديم مسابقة') : `طلب سيرة ذاتية (CV) — ${item.data?.title || 'مسمى غير محدد'}`;
+            const status = item.status || 'قيد المتابعة';
+
+            return `
+                <section class="w-full max-w-xl mx-auto mt-4 p-4 sm:p-5 bg-white border border-blue-100 rounded-2xl shadow-sm text-xs space-y-3">
+                    <div class="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                        <div class="min-w-0">
+                            <span class="block text-[10px] text-slate-500 font-semibold">نتيجة متابعة الطلب</span>
+                            <h3 class="font-mono font-bold text-slate-900 text-sm mt-1">#${esc(item.id)}</h3>
+                            <p class="text-slate-700 font-semibold mt-1">${esc(title)}</p>
+                        </div>
+                        <span class="shrink-0 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-100 text-blue-800 text-[10px] font-bold">${esc(status)}</span>
                     </div>
-                    <ul class="list-disc list-inside space-y-1 text-slate-600 text-[11px] mr-2">
-                        <li><strong>متابعة رسائل الموظف:</strong> تظهر آخر رسالة تم إرسالها من شاشة التقديمات بوضوح في كارت الطلب.</li>
-                        <li><strong>رفع أوراق المرحلة التالية:</strong> إذا قام الموظف بتفعيل مرحلة جديدة، يظهر للعميل زر فوري لرفع الأوراق وسكرين التحويل.</li>
-                        <li><strong>التقديم أونلاين:</strong> ادخل على تبويب "+ تقديم مسابقة" وجرب التقديم بنفسك، وسينزل الطلب فوراً في شاشة الموظفين.</li>
-                    </ul>
-                </div>
-                </div>
+                    ${isApplication ? `
+                        <div>
+                            <span class="block text-[10px] text-slate-500">المرحلة الحالية</span>
+                            <span class="font-semibold text-slate-800">${esc(item.currentStageName || 'لم تحدد بعد')}</span>
+                        </div>
+                        <div class="p-2.5 bg-slate-50 border border-slate-100 rounded-lg">
+                            <span class="block text-[10px] text-slate-500 font-semibold mb-1">آخر رسالة من الموظف</span>
+                            <p class="text-slate-700 leading-relaxed">${esc(item.lastMessage || 'لا توجد رسالة جديدة حالياً.')}</p>
+                        </div>
+                        <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                            <span class="text-slate-600">سعر المرحلة: <strong class="font-mono">${esc(item.stagePrice ?? 0)} ج.م</strong></span>
+                            <span class="${Number(item.remainingDebt) > 0 ? 'text-amber-800' : 'text-emerald-700'} font-semibold">${Number(item.remainingDebt) > 0 ? `المتبقي: ${esc(item.remainingDebt)} ج.م` : 'لا يوجد متبقي'}</span>
+                        </div>
+                    ` : `
+                        <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                            <span class="text-slate-600">إجمالي التكلفة: <strong class="font-mono">${esc(item.totalPrice ?? 0)} ج.م</strong></span>
+                            <span class="text-slate-600">العربون: <strong class="font-mono">${esc(item.depositPaid ?? 0)} ج.م</strong></span>
+                            <span class="${Number(item.remainingDebt) > 0 ? 'text-amber-800' : 'text-emerald-700'} font-semibold">${Number(item.remainingDebt) > 0 ? `المتبقي: ${esc(item.remainingDebt)} ج.م` : 'لا يوجد متبقي'}</span>
+                        </div>
+                    `}
+                    <button type="button" onclick="window.App.Client.clearQuickTrack()" class="text-slate-500 hover:text-slate-800 text-[10px] font-semibold">إخفاء النتيجة</button>
+                </section>
             `;
         },
 
@@ -774,6 +1017,26 @@
                         </form>
                     ` : ''}
                 </section>
+                <section class="w-full max-w-xl mx-auto mt-4 bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5">
+                    <div class="mb-3">
+                        <h3 class="text-sm font-bold text-slate-900">متابعة سريعة بكود الطلب (لعملاء المكتبة بدون بريد إلكتروني)</h3>
+                        <p class="text-[11px] text-slate-500 mt-1">أدخل كود طلبك ورقم الهاتف المسجل عليه لعرض حالة هذا الطلب فقط.</p>
+                    </div>
+                    <form onsubmit="window.App.Client.handleQuickTrack(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label for="quickTrackCode" class="block font-semibold text-slate-700 mb-1">كود الطلب</label>
+                            <input type="text" id="quickTrackCode" placeholder="مثال: APP-2026-01 أو CV-101" required autocomplete="off"
+                                class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono focus:outline-none focus:border-[#1E40AF]">
+                        </div>
+                        <div>
+                            <label for="quickTrackPhone" class="block font-semibold text-slate-700 mb-1">رقم التليفون</label>
+                            <input type="tel" id="quickTrackPhone" placeholder="010XXXXXXXX" required autocomplete="tel"
+                                class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono focus:outline-none focus:border-[#1E40AF]">
+                        </div>
+                        <button type="submit" class="sm:col-span-2 bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-lg text-xs transition">استعلام عن حالة الطلب</button>
+                    </form>
+                </section>
+                ${this.renderQuickTrackedResult()}
             `;
         },
 
@@ -890,16 +1153,27 @@
         renderNewAppTab: function () {
             const comps = (window.App.Store.get('competitions') || []).filter(c => c.active);
             const settings = window.App.Store.get('settings') || {};
+            if (!comps.some(competition => competition.id === this.selectedCompId)) {
+                this.selectedCompId = comps[0]?.id || null;
+            }
+            const selectedComp = comps.find(competition => competition.id === this.selectedCompId) || null;
+            const appPaymentType = this.selectedAppPaymentType || 'تحويل إلكتروني';
 
             return `
                 <form onsubmit="window.App.Client.handleSubmitApplication(event)" class="space-y-3.5 text-xs animate-fade-in">
                     <div>
-                        <label class="block font-semibold text-slate-700 mb-1">اختر المسابقة المفتوحة *</label>
-                        <select id="portalCompSelect" class="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold focus:outline-none focus:border-slate-800">
-                            ${comps.map(c => `
-                                <option value="${esc(safeId(c.id))}">${esc(c.title)} (${esc(c.category)}) - ${esc(c.stages[0]?.price || 100)} ج.م</option>
-                            `).join('')}
-                        </select>
+                        <label for="portalCompSearchInput" class="block font-semibold text-slate-700 mb-1">ابحث واختر المسابقة المفتوحة *</label>
+                        <input type="hidden" id="portalCompSelect" value="${esc(safeId(selectedComp?.id || ''))}">
+                        <input type="search" id="portalCompSearchInput" value="${esc(this.compSearchQuery)}" oninput="window.App.Client.onCompSearchInput(this.value)" placeholder="ابحث عن المسابقة أو الجهة (مثال: معاوني أمن، حربية، سفر)..."
+                            class="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-slate-800">
+                        <div id="portalCompListContainer" class="mt-2 max-h-52 overflow-y-auto space-y-1.5 rounded-lg">${this.getCompetitionOptionsHtml(comps)}</div>
+                        <div id="portalSelectedCompDetails" class="mt-2 p-3 bg-blue-50 border border-blue-100 rounded-lg space-y-1.5">
+                            ${selectedComp ? (() => {
+                                const stage1 = selectedComp.stages?.[0] || { name: 'المرحلة الأولى', price: 100, papers: [] };
+                                const papers = Array.isArray(stage1.papers) ? stage1.papers : [];
+                                return `<div class="flex flex-wrap items-start justify-between gap-2"><div class="min-w-0"><div class="font-bold text-slate-900">${esc(selectedComp.title)} — ${esc(stage1.name || 'المرحلة الأولى')}</div><div class="text-[11px] text-slate-600 mt-1">التكلفة: <strong>${esc(stage1.price ?? 100)} ج.م</strong></div></div><span class="rounded-full bg-blue-100 text-blue-800 px-2 py-1 text-[10px] font-bold">الأوراق المطلوبة</span></div><div class="flex flex-wrap gap-1.5 mt-2">${papers.length ? papers.map(paper => `<span class="rounded-full bg-white border border-slate-200 px-2 py-1 text-[10px] text-slate-700">${esc(paper)}</span>`).join('') : '<span class="text-[10px] text-slate-500">لا توجد أوراق محددة لهذه المرحلة.</span>'}</div>`;
+                            })() : '<div class="text-[11px] text-slate-500">لا توجد مسابقة نشطة متاحة حالياً.</div>'}
+                        </div>
                     </div>
 
                     <div>
@@ -926,35 +1200,40 @@
                         <span class="text-[11px] font-bold text-slate-800 block">طريقة سداد رسوم المرحلة الأولى:</span>
                         <div class="space-y-1.5 text-[11px]">
                             <label class="flex items-center gap-2 p-2 bg-white border border-slate-200 rounded-lg cursor-pointer">
-                                <input type="radio" name="portalPaymentType" value="تحويل إلكتروني" checked class="text-slate-900">
-                                <div>
+                                <input type="radio" name="portalPaymentType" value="تحويل إلكتروني" ${appPaymentType === 'تحويل إلكتروني' ? 'checked' : ''} onchange="window.App.Client.updatePaymentMethodUI()" class="text-slate-900">
+                                <div class="min-w-0 flex-1">
                                     <span class="font-bold text-slate-900 block">تحويل إلكتروني (فودافون كاش / إنستا باي)</span>
-                                    <span class="text-[10px] text-slate-500 font-mono">كاش: ${esc(settings.vodafoneCashNumber || '01012345678')} | إنستا: ${esc(settings.instaPayAddress || 'library@instapay')}</span>
                                 </div>
                             </label>
+                            <div id="portalTransferDetailsBox" class="p-2 bg-white border border-blue-100 rounded-lg space-y-2 ${appPaymentType === 'تحويل إلكتروني' ? '' : 'hidden'}">
+                                <div class="flex flex-wrap items-center justify-between gap-2"><span class="text-[10px] text-slate-600">فودافون كاش: <strong class="font-mono text-slate-900">${esc(settings.vodafoneCashNumber || '01012345678')}</strong></span><button type="button" onclick="window.App.Client.copyPaymentInfo('vodafone')" class="shrink-0 px-2 py-1 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">نسخ</button></div>
+                                <div class="flex flex-wrap items-center justify-between gap-2"><span class="text-[10px] text-slate-600">إنستا باي: <strong class="font-mono text-slate-900">${esc(settings.instaPayAddress || 'library@instapay')}</strong></span><button type="button" onclick="window.App.Client.copyPaymentInfo('instapay')" class="shrink-0 px-2 py-1 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">نسخ</button></div>
+                            </div>
 
                             <label class="flex items-center gap-2 p-2 bg-white border border-slate-200 rounded-lg cursor-pointer">
-                                <input type="radio" name="portalPaymentType" value="كاش بالمكتبة" class="text-slate-900">
+                                <input type="radio" name="portalPaymentType" value="كاش بالمكتبة" ${appPaymentType === 'كاش بالمكتبة' ? 'checked' : ''} onchange="window.App.Client.updatePaymentMethodUI()" class="text-slate-900">
                                 <div>
                                     <span class="font-bold text-slate-900 block">سأدفع كاش بالمكتبة عند الحضور</span>
                                     <span class="text-[10px] text-slate-500">حجز الطلب والحضور للمكتبة لإتمام التقديم</span>
                                 </div>
                             </label>
+                            <div id="portalCashNoticeBox" class="p-2 bg-emerald-50 border border-emerald-100 rounded-lg text-[10px] text-emerald-900 ${appPaymentType === 'كاش بالمكتبة' ? '' : 'hidden'}">سيتم حجز طلبك فوراً بدون أي تحويلات الآن، وتسدّد الرسوم كاش عند حضورك للمكتبة.</div>
                         </div>
                     </div>
 
                     <!-- رفع المستندات المبدئية -->
                     <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
-                        <span class="text-[11px] font-bold text-slate-800 block">المستندات المطلوبة (صورة البطاقة + سكرين التحويل):</span>
+                        <span class="text-[11px] font-bold text-slate-800 block">مستندات التقديم (رفع الصور اختياري الآن)</span>
+                        <p class="text-[10px] text-slate-600">اختياري الآن — يمكنك رفعها لتسريع التقديم، أو إحضارها معك للمكتبة / إرسالها عبر واتساب لاحقاً</p>
                         
                         <div>
-                            <label class="block text-[11px] font-medium text-slate-700 mb-1">صورة بطاقة الرقم القومي (وجه/ظهر) *</label>
+                            <label class="block text-[11px] font-medium text-slate-700 mb-1">صورة بطاقة الرقم القومي (وجه/ظهر)</label>
                             <input type="file" id="portalAppFile" accept="image/*,.pdf" onchange="window.App.Client.handleFilePreview(this, 'portalAppFilePreview')"
                                 class="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-white file:text-slate-700 file:border file:border-slate-200 hover:file:bg-slate-100 cursor-pointer">
                             <div id="portalAppFilePreview"></div>
                         </div>
 
-                        <div>
+                        <div id="portalAppReceiptWrapper" class="${appPaymentType === 'تحويل إلكتروني' ? '' : 'hidden'}">
                             <label class="block text-[11px] font-medium text-slate-700 mb-1">سكرين شوت إيصال التحويل (اختياري عند الدفع كاش)</label>
                             <input type="file" id="portalAppReceipt" accept="image/*,.pdf" onchange="window.App.Client.handleFilePreview(this, 'portalAppReceiptPreview')"
                                 class="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-white file:text-slate-700 file:border file:border-slate-200 hover:file:bg-slate-100 cursor-pointer">
@@ -985,6 +1264,8 @@
         renderNewCvTab: function (settings) {
             const cvPrice = settings.cvPrice || 80;
             const deposit = cvPrice * ((settings.cvDepositPercent || 50) / 100);
+            const cvPaymentType = this.selectedCvPaymentType || 'تحويل إلكتروني';
+            const isCvTransfer = cvPaymentType === 'تحويل إلكتروني';
 
             return `
                 <form onsubmit="window.App.Client.handleSubmitCvOrder(event)" class="space-y-3 text-xs animate-fade-in">
@@ -1043,15 +1324,34 @@
                         <div id="portalCvPhotoPreview"></div>
                     </div>
 
-                    <!-- تفاصيل السداد والعربون -->
-                    <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-[11px]">
-                        <div class="flex items-center justify-between font-bold text-slate-900">
-                            <span>تكلفة الـ CV: ${esc(cvPrice)} ج.م</span>
-                            <span class="text-emerald-800">العربون المطلوب: ${esc(deposit)} ج.م</span>
+                    <!-- طريقة الدفع وتفاصيل العربون -->
+                    <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-[11px]">
+                        <span class="block font-bold text-slate-900">طريقة سداد العربون</span>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <label class="flex items-center gap-2 p-2 bg-white border border-slate-200 rounded-lg cursor-pointer">
+                                <input type="radio" name="portalCvPaymentType" value="تحويل إلكتروني" ${isCvTransfer ? 'checked' : ''} onchange="window.App.Client.updatePaymentMethodUI()" class="text-slate-900">
+                                <span class="font-semibold text-slate-800">تحويل إلكتروني</span>
+                            </label>
+                            <label class="flex items-center gap-2 p-2 bg-white border border-slate-200 rounded-lg cursor-pointer">
+                                <input type="radio" name="portalCvPaymentType" value="كاش بالمكتبة" ${!isCvTransfer ? 'checked' : ''} onchange="window.App.Client.updatePaymentMethodUI()" class="text-slate-900">
+                                <span class="font-semibold text-slate-800">كاش بالمكتبة</span>
+                            </label>
                         </div>
-                        <p class="text-slate-500 text-[10px] leading-tight">
-                            يرجى تحويل مبلغ العربون (${esc(deposit)} ج.م) على فودافون كاش: <span class="font-mono font-bold text-slate-800">${esc(settings.vodafoneCashNumber || '01012345678')}</span>
-                        </p>
+                        <div class="flex items-center justify-between gap-2 font-bold text-slate-900">
+                            <span>تكلفة الـ CV: ${esc(cvPrice)} ج.م</span>
+                            <span id="portalCvDepositSummary" class="text-emerald-800">${isCvTransfer ? `العربون المطلوب: ${esc(deposit)} ج.م` : 'العربون الآن: 0 ج.م'}</span>
+                        </div>
+                        <div id="portalCvTransferDetailsBox" class="${isCvTransfer ? '' : 'hidden'} p-2 bg-white border border-blue-100 rounded-lg space-y-1.5">
+                            <p class="text-slate-500 text-[10px] leading-tight">يرجى تحويل مبلغ العربون (${esc(deposit)} ج.م) على فودافون كاش:</p>
+                            <div class="flex flex-wrap items-center justify-between gap-2"><span class="font-mono font-bold text-slate-800">${esc(settings.vodafoneCashNumber || '01012345678')}</span><button type="button" onclick="window.App.Client.copyPaymentInfo('vodafone')" class="shrink-0 px-2 py-1 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">نسخ</button></div>
+                            <div id="portalCvReceiptWrapper" class="${isCvTransfer ? '' : 'hidden'} pt-1">
+                                <label for="portalCvReceipt" class="block text-[10px] font-semibold text-slate-600 mb-1">سكرين شوت إيصال تحويل العربون (اختياري الآن)</label>
+                                <input type="file" id="portalCvReceipt" accept="image/*,.pdf" onchange="window.App.Client.handleFilePreview(this, 'portalCvReceiptPreview')"
+                                    class="w-full text-[10px] text-slate-500 file:mr-2 file:py-1 file:px-2 file:rounded-lg file:border-0 file:text-[10px] file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer">
+                                <div id="portalCvReceiptPreview"></div>
+                            </div>
+                        </div>
+                        <div id="portalCvCashNoticeBox" class="${isCvTransfer ? 'hidden' : ''} p-2 bg-emerald-50 border border-emerald-100 rounded-lg text-[10px] text-emerald-900">سيتم تسجيل طلب الـCV الآن، ويمكنك سداد العربون كاش عند حضورك للمكتبة.</div>
                     </div>
 
                     <button type="submit" class="w-full bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-bold py-2.5 rounded-lg text-xs transition shadow-xs mt-1">

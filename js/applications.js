@@ -36,6 +36,92 @@
             });
         },
 
+        getAppointmentStatus: function (app) {
+            if (!app?.nextAppointmentDate || app.status === 'مكتمل') return null;
+
+            const formatLocalDate = date => {
+                const year = date.getFullYear();
+                const month = String(date.getMonth() + 1).padStart(2, '0');
+                const day = String(date.getDate()).padStart(2, '0');
+                return `${year}-${month}-${day}`;
+            };
+            const todayDate = new Date();
+            const today = formatLocalDate(todayDate);
+            const tomorrowDate = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate() + 1);
+            const tomorrow = formatLocalDate(tomorrowDate);
+            const appointmentDate = String(app.nextAppointmentDate);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(appointmentDate)) return null;
+
+            if (appointmentDate < today) {
+                return { kind: 'overdue', label: 'موعد متأخر', badgeClass: 'bg-red-50 text-red-800 border-red-200' };
+            }
+            if (appointmentDate === today) {
+                return { kind: 'today', label: 'موعد اليوم', badgeClass: 'bg-red-50 text-red-800 border-red-200' };
+            }
+            if (appointmentDate === tomorrow) {
+                return { kind: 'tomorrow', label: 'موعد غداً', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' };
+            }
+            return { kind: 'upcoming', label: 'موعد قادم', badgeClass: 'bg-blue-50 text-blue-800 border-blue-200' };
+        },
+
+        togglePaper: function (appId, stageId, paperIndex, isReceived) {
+            const app = (window.App.Store.get('applications') || []).find(item => item.id === appId);
+            const competition = (window.App.Store.get('competitions') || []).find(item => item.id === app?.competitionId);
+            const stage = competition?.stages?.find(item => Number(item.id) === Number(stageId));
+            const paperName = stage?.papers?.[Number(paperIndex)];
+            if (typeof paperName !== 'string') return;
+
+            try {
+                window.App.Store.toggleApplicationPaper(appId, stageId, paperName, Boolean(isReceived));
+                window.App.showToast(isReceived ? 'تم تسجيل استلام الورقة' : 'تم تحديث قائمة الأوراق', 'success');
+            } catch (error) {
+                window.App.showToast(error.message || 'تعذر تحديث قائمة الأوراق', 'error');
+            }
+        },
+
+        fillMissingPapersMessage: function (appId) {
+            const app = (window.App.Store.get('applications') || []).find(item => item.id === appId);
+            if (!app) return;
+            const competition = (window.App.Store.get('competitions') || []).find(item => item.id === app.competitionId);
+            const stage = competition?.stages?.find(item => Number(item.id) === Number(app.currentStageId));
+            const papers = Array.isArray(stage?.papers) ? stage.papers : [];
+            const stageKey = 'stage_' + Number(app.currentStageId);
+            const received = app.receivedPapersByStage?.[stageKey] || [];
+            const missingPapers = papers.filter(paper => !received.includes(paper));
+            if (!missingPapers.length) {
+                window.App.showToast('كل أوراق المرحلة مسجلة كمستلمة', 'info');
+                return;
+            }
+
+            const messageInput = document.getElementById('appCustomMessageInput');
+            if (messageInput) {
+                messageInput.value = `يرجى إحضار الأوراق الناقصة لاستكمال المرحلة: ${missingPapers.join('، ')}`;
+                messageInput.focus();
+            }
+            window.App.showToast('تمت تعبئة رسالة الأوراق الناقصة، راجعها قبل النشر', 'success');
+        },
+
+        saveAppAppointment: function (e, appId) {
+            e.preventDefault();
+            const appointmentDate = document.getElementById('appAppointmentDateInput')?.value || '';
+            const appointmentNote = document.getElementById('appAppointmentNoteInput')?.value || '';
+            try {
+                window.App.Store.updateApplicationAppointment(appId, appointmentDate, appointmentNote);
+                window.App.showToast(appointmentDate ? 'تم حفظ الميعاد القادم للطلب' : 'تم مسح الميعاد القادم للطلب', 'success');
+            } catch (error) {
+                window.App.showToast(error.message || 'تعذر حفظ الميعاد', 'error');
+            }
+        },
+
+        clearAppAppointment: function (appId) {
+            try {
+                window.App.Store.updateApplicationAppointment(appId, '', '');
+                window.App.showToast('تم مسح الميعاد القادم للطلب', 'success');
+            } catch (error) {
+                window.App.showToast(error.message || 'تعذر مسح الميعاد', 'error');
+            }
+        },
+
         // فتح نافذة إنشاء تقديم جديد
         showNewAppModal: function () {
             const modal = document.getElementById('newApplicationModal');
@@ -61,6 +147,55 @@
                 compSelect.value = comps[0].id;
                 this.onCompSelectChange(comps[0].id);
             }
+            ['newAppClientId', 'newAppClientSearch', 'newAppClientName', 'newAppPhone', 'newAppNationalId', 'newAppGovEmail', 'newAppGovPassword'].forEach(id => {
+                const field = document.getElementById(id);
+                if (field) field.value = '';
+            });
+            document.getElementById('newAppClientResults')?.classList.add('hidden');
+            const results = document.getElementById('newAppClientResults');
+            if (results) results.innerHTML = '';
+        },
+
+        onNewAppClientSearch: function (query) {
+            const results = document.getElementById('newAppClientResults');
+            if (!results) return;
+            const clients = window.App.Store.get('clients') || [];
+            const matches = window.App.Search.filterAndSort(clients, query, client => [
+                client.name, client.phone, client.email, client.nationalId
+            ]).slice(0, 8);
+
+            results.innerHTML = matches.map(client => `
+                <button type="button" onclick="window.App.Applications.selectExistingClientForNewApp('${esc(safeId(client.id))}')"
+                    class="w-full text-right p-2 border-b border-slate-100 last:border-b-0 hover:bg-blue-50 transition">
+                    <span class="block font-semibold text-slate-800">${esc(client.name)}</span>
+                    <span class="block text-[10px] text-slate-500">${esc(client.phone || 'بدون تليفون')} ${client.email ? `• ${esc(client.email)}` : ''}</span>
+                </button>
+            `).join('');
+            results.classList.toggle('hidden', matches.length === 0 || !String(query || '').trim());
+        },
+
+        selectExistingClientForNewApp: function (clientId) {
+            const client = (window.App.Store.get('clients') || []).find(item => safeId(item.id) === safeId(clientId));
+            if (!client) return;
+            const fields = {
+                newAppClientId: client.id,
+                newAppClientName: client.name || '',
+                newAppPhone: client.phone || '',
+                newAppNationalId: client.nationalId || '',
+                newAppGovEmail: client.govEmail || client.govUsername || '',
+                newAppGovPassword: client.govPassword || client.govPasswordEncrypted || ''
+            };
+            Object.entries(fields).forEach(([id, value]) => {
+                const field = document.getElementById(id);
+                if (field) field.value = value;
+            });
+            document.getElementById('newAppClientResults')?.classList.add('hidden');
+            window.App.showToast('تم اختيار ملف العميل المسجل', 'success');
+        },
+
+        clearNewAppClientSelection: function () {
+            const clientId = document.getElementById('newAppClientId');
+            if (clientId) clientId.value = '';
         },
 
         onCompSelectChange: function (compId) {
@@ -119,6 +254,7 @@
                     clientName: clientName,
                     phone: phone,
                     nationalId: nationalId,
+                    clientId: document.getElementById('newAppClientId')?.value || null,
                     stageId: stage1.id,
                     stageName: stage1.name,
                     stagePrice: stage1.price,
@@ -188,6 +324,15 @@
             // تحديد المرحلة التالية إن وجدت
             const currentStageIndex = comp.stages.findIndex(s => s.id === app.currentStageId);
             const nextStage = comp.stages[currentStageIndex + 1];
+            const currentStage = comp.stages.find(stage => Number(stage.id) === Number(app.currentStageId)) || null;
+            const currentStagePapers = Array.isArray(currentStage?.papers) ? currentStage.papers : [];
+            const currentStageKey = 'stage_' + Number(app.currentStageId);
+            const receivedCurrentStagePapers = Array.isArray(app.receivedPapersByStage?.[currentStageKey])
+                ? app.receivedPapersByStage[currentStageKey]
+                : [];
+            const receivedPaperCount = currentStagePapers.filter(paper => receivedCurrentStagePapers.includes(paper)).length;
+            const missingCurrentStagePapers = currentStagePapers.filter(paper => !receivedCurrentStagePapers.includes(paper));
+            const appointmentStatus = this.getAppointmentStatus(app);
 
             // كود رسالة الواتساب الجاهزة
             const cleanPhone = (app.phone || '').replace(/[^0-9]/g, '');
@@ -299,6 +444,50 @@
                                     </button>
                                 </div>
                             ` : ''}
+                        </div>
+
+                        <!-- قائمة مراجعة أوراق المرحلة الحالية -->
+                        <div class="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2.5 text-xs">
+                            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                                <h4 class="font-bold text-slate-900">مراجعة أوراق المرحلة الحالية (Checklist)</h4>
+                                <span class="px-2 py-1 rounded-full border text-[10px] font-bold ${receivedPaperCount === currentStagePapers.length ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}">
+                                    مستلم ${receivedPaperCount} من ${currentStagePapers.length}
+                                </span>
+                            </div>
+                            ${currentStagePapers.length ? `
+                                <div class="space-y-1.5">
+                                    ${currentStagePapers.map((paper, idx) => `
+                                        <label class="flex items-start gap-2 p-2 bg-slate-50 border border-slate-100 rounded-lg cursor-pointer">
+                                            <input type="checkbox" ${receivedCurrentStagePapers.includes(paper) ? 'checked' : ''}
+                                                onchange="window.App.Applications.togglePaper('${safeId(app.id)}', ${Number(currentStage?.id) || 0}, ${idx}, this.checked)"
+                                                class="mt-0.5 rounded text-emerald-700 focus:ring-emerald-600">
+                                            <span class="text-slate-700 leading-relaxed">${esc(paper)}</span>
+                                        </label>
+                                    `).join('')}
+                                </div>
+                                ${missingCurrentStagePapers.length ? `
+                                    <button type="button" onclick="window.App.Applications.fillMissingPapersMessage('${safeId(app.id)}')"
+                                        class="text-[10px] text-[#1E40AF] hover:underline font-semibold">تعبئة النواقص في رسالة العميل</button>
+                                ` : '<div class="text-[10px] text-emerald-700 font-semibold">اكتملت أوراق المرحلة الحالية.</div>'}
+                            ` : '<div class="text-[11px] text-slate-500">لا توجد أوراق محددة لهذه المرحلة.</div>'}
+                        </div>
+
+                        <!-- تحديد الميعاد القادم للطلب -->
+                        <div class="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2.5 text-xs">
+                            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                                <h4 class="font-bold text-slate-900">الميعاد القادم للطلب</h4>
+                                ${appointmentStatus ? `<span class="px-2 py-1 rounded-full border text-[10px] font-bold ${appointmentStatus.badgeClass}">${esc(appointmentStatus.label)}</span>` : ''}
+                            </div>
+                            <form onsubmit="window.App.Applications.saveAppAppointment(event, '${safeId(app.id)}')" class="space-y-2">
+                                <input type="date" id="appAppointmentDateInput" value="${esc(app.nextAppointmentDate || '')}"
+                                    class="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-[#1E40AF]">
+                                <input type="text" id="appAppointmentNoteInput" value="${esc(app.nextAppointmentNote || '')}" maxlength="160" placeholder="بيان الميعاد (مثال: اختبار الهيئة / سحب الملف)"
+                                    class="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-[#1E40AF]">
+                                <div class="flex flex-wrap gap-2">
+                                    <button type="submit" class="bg-[#1E40AF] hover:bg-[#1E3A8A] text-white font-semibold px-3 py-1.5 rounded-lg text-[11px]">حفظ الميعاد</button>
+                                    ${app.nextAppointmentDate ? `<button type="button" onclick="window.App.Applications.clearAppAppointment('${safeId(app.id)}')" class="bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded-lg text-[11px]">مسح</button>` : ''}
+                                </div>
+                            </form>
                         </div>
 
                         <!-- 2. الوضع المالي للمرحلة الحالية (FR-2.3) -->
@@ -707,6 +896,15 @@
                 app.paidAmount += debt;
                 app.totalPaidHistory = (app.totalPaidHistory || 0) + debt;
                 app.remainingDebt = 0;
+                app.stagePayments = app.stagePayments || [];
+                app.stagePayments.push({
+                    stageId: app.currentStageId,
+                    stageName: 'سداد آجل - ' + (app.currentStageName || ''),
+                    price: 0,
+                    paid: debt,
+                    date: new Date().toLocaleDateString('ar-EG'),
+                    isoDate: window.App.Store.getLocalIsoDate()
+                });
 
                 // خصم من دين العميل
                 if (app.clientId) {
@@ -717,6 +915,13 @@
                 if (shift && shift.status === 'open') {
                     shift.applicationsCash = (shift.applicationsCash || 0) + debt;
                     shift.expectedCash = (shift.expectedCash || 0) + debt;
+                    window.App.Store.recordShiftMovement({
+                        type: 'application_debt_payment',
+                        label: `تحصيل مديونية تقديم - ${app.clientName}`,
+                        method: 'كاش',
+                        cashDelta: debt,
+                        refId: app.id
+                    });
                 }
 
                 window.App.Store.logAudit('تحصيل آجل تقديم', `تم تحصيل باقي طلب #${app.id} بمبلغ ${debt} ج.م نقداً`);
@@ -836,6 +1041,11 @@
                 a.status === 'بانتظار الحضور للدفع بالمكتبة'
             )).length;
             const completedCount = apps.filter(a => a.status === 'مكتمل').length;
+            const appointmentsCount = apps.filter(app => this.getAppointmentStatus(app) !== null).length;
+            const urgentAppointmentsCount = apps.filter(app => {
+                const appointment = this.getAppointmentStatus(app);
+                return appointment && ['overdue', 'today', 'tomorrow'].includes(appointment.kind);
+            }).length;
 
             container.innerHTML = `
                 <div class="space-y-4">
@@ -869,6 +1079,13 @@
                         </button>
                     </div>
 
+                    ${urgentAppointmentsCount > 0 ? `
+                        <div class="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+                            <span class="font-semibold"><i class="fa-solid fa-calendar-day ml-1 text-amber-700"></i>لديك ${urgentAppointmentsCount} موعداً متأخراً أو اليوم أو غداً.</span>
+                            <button type="button" onclick="window.App.Applications.setFilter('appointment')" class="shrink-0 bg-white border border-amber-300 rounded-lg px-3 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100">عرض المواعيد</button>
+                        </div>
+                    ` : ''}
+
                     <!-- شريط الفلاتر والبحث -->
                     <div class="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
                         
@@ -882,6 +1099,9 @@
                             </button>
                             <button onclick="window.App.Applications.setFilter('in_progress')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'in_progress' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 جاري المتابعة (${inProgressCount})
+                            </button>
+                            <button onclick="window.App.Applications.setFilter('appointment')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'appointment' ? 'bg-amber-800 text-white' : 'bg-amber-50 text-amber-900 hover:bg-amber-100'}">
+                                مواعيد قريبة (${appointmentsCount})
                             </button>
                             <button onclick="window.App.Applications.setFilter('completed')" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded text-xs font-semibold transition ${filter === 'completed' ? 'bg-[#1E40AF] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
                                 مكتمل (${completedCount})
@@ -947,6 +1167,7 @@
                             </div>
 
                             <form onsubmit="window.App.Applications.handleCreateApplication(event)" class="space-y-3.5 text-xs">
+                                <input type="hidden" id="newAppClientId">
                                 <div>
                                     <label class="block font-semibold text-slate-700 mb-1">اختر المسابقة أو المعهد *</label>
                                     <select id="newAppCompSelect" onchange="window.App.Applications.onCompSelectChange(this.value)" class="w-full p-2 bg-slate-50 border border-slate-200 rounded text-xs text-slate-900 focus:outline-none focus:border-slate-800 font-semibold">
@@ -965,15 +1186,21 @@
                                 </div>
 
                                 <!-- بيانات العميل -->
+                                <div class="relative">
+                                    <label for="newAppClientSearch" class="block font-semibold text-slate-600 mb-1">اختيار عميل مسجّل سابقاً (بحث بالاسم أو التليفون)</label>
+                                    <input type="search" id="newAppClientSearch" oninput="window.App.Applications.onNewAppClientSearch(this.value)" autocomplete="off" placeholder="اكتب اسم العميل أو رقم التليفون..."
+                                        class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs focus:outline-none focus:border-blue-700">
+                                    <div id="newAppClientResults" class="hidden absolute inset-x-0 top-full z-20 mt-1 max-h-36 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg"></div>
+                                </div>
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1">اسم العميل ثلاثي/رباعي *</label>
-                                        <input type="text" id="newAppClientName" placeholder="مثال: يوسف أحمد عبد المنعم" required
+                                        <input type="text" id="newAppClientName" oninput="window.App.Applications.clearNewAppClientSelection()" placeholder="مثال: يوسف أحمد عبد المنعم" required
                                             class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs focus:outline-none focus:border-slate-800">
                                     </div>
                                     <div>
                                         <label class="block font-semibold text-slate-700 mb-1">رقم التليفون *</label>
-                                        <input type="tel" id="newAppPhone" placeholder="010XXXXXXXX" required
+                                        <input type="tel" id="newAppPhone" oninput="window.App.Applications.clearNewAppClientSelection()" placeholder="010XXXXXXXX" required
                                             class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono focus:outline-none focus:border-slate-800">
                                     </div>
                                 </div>
@@ -1200,6 +1427,7 @@
 
             const filteredByStatusAndCompetition = apps.filter(a => {
                 if (compFilter !== 'all' && a.competitionId !== compFilter) return false;
+                if (filter === 'appointment' && !this.getAppointmentStatus(a)) return false;
                 if (filter === 'review' && a.status !== 'قيد مراجعة الدفع') return false;
                 if (filter === 'in_progress' && (
                     a.status !== 'جاري التنفيذ' && 
@@ -1210,11 +1438,14 @@
                 if (filter === 'completed' && a.status !== 'مكتمل') return false;
                 return true;
             });
-            const filteredApps = window.App.Search.filterAndSort(
+            let filteredApps = window.App.Search.filterAndSort(
                 filteredByStatusAndCompetition,
                 q,
-                a => [a.id, a.clientName, a.phone, a.email, a.nationalId, a.competitionTitle, a.currentStageName, a.status]
+                a => [a.id, a.clientName, a.phone, a.email, a.nationalId, a.competitionTitle, a.currentStageName, a.status, a.nextAppointmentDate, a.nextAppointmentNote]
             );
+            if (filter === 'appointment') {
+                filteredApps = filteredApps.slice().sort((a, b) => String(a.nextAppointmentDate || '').localeCompare(String(b.nextAppointmentDate || '')));
+            }
 
             if (filteredApps.length === 0) {
                 container.innerHTML = `
@@ -1229,6 +1460,13 @@
             container.innerHTML = filteredApps.map(app => {
                 const isPending = app.status === 'قيد مراجعة الدفع';
                 const isDone = app.status === 'مكتمل';
+                const appointmentStatus = this.getAppointmentStatus(app);
+                const competition = (window.App.Store.get('competitions') || []).find(item => item.id === app.competitionId);
+                const currentStage = competition?.stages?.find(stage => Number(stage.id) === Number(app.currentStageId));
+                const requiredPapers = Array.isArray(currentStage?.papers) ? currentStage.papers : [];
+                const stageKey = 'stage_' + Number(app.currentStageId);
+                const receivedPapers = Array.isArray(app.receivedPapersByStage?.[stageKey]) ? app.receivedPapersByStage[stageKey] : [];
+                const receivedPapersCount = requiredPapers.filter(paper => receivedPapers.includes(paper)).length;
                 const cleanPhone = (app.phone || '').replace(/[^0-9]/g, '');
                 const waNumber = cleanPhone.startsWith('0') ? '2' + cleanPhone : cleanPhone;
                 const waLink = window.App.Security.safeUrl(waNumber ? `https://wa.me/${waNumber}?text=${encodeURIComponent(`بخصوص تقديمك على (${app.competitionTitle}):\n${app.lastMessage}`)}` : '#', '#');
@@ -1289,6 +1527,19 @@
                                 `}
                             </div>
                         </div>
+
+                        ${requiredPapers.length || appointmentStatus ? `
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                ${requiredPapers.length ? `<span class="inline-flex px-2 py-1 rounded-full bg-slate-50 border border-slate-200 text-slate-700 text-[10px] font-semibold">أوراق: ${receivedPapersCount}/${requiredPapers.length}</span>` : ''}
+                                ${appointmentStatus ? `
+                                    <span class="inline-flex flex-wrap items-center gap-1 px-2 py-1 rounded-full border text-[10px] font-semibold ${appointmentStatus.badgeClass}">
+                                        <span>${esc(appointmentStatus.label)}</span>
+                                        <span class="font-mono">${esc(app.nextAppointmentDate)}</span>
+                                        ${app.nextAppointmentNote ? `<span>• ${esc(app.nextAppointmentNote)}</span>` : ''}
+                                    </span>
+                                ` : ''}
+                            </div>
+                        ` : ''}
 
                         <!-- شريط الرسالة الأخيرة -->
                         <div class="pt-2 border-t border-slate-100 flex flex-wrap gap-2 items-center justify-between text-[11px] text-slate-600">

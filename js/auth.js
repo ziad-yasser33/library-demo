@@ -283,8 +283,8 @@
                     <!-- عمود اختيار المشغل السريع (Quick Switcher) -->
                     <div class="md:col-span-5 bg-white rounded-xl p-5 border border-slate-200">
                         <div class="mb-4 pb-2 border-b border-slate-100">
-                            <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider">مشغلو النظام التجريبي</h3>
-                            <p class="text-[11px] text-slate-500 mt-0.5">اختر حساباً للدخول الفوري وتجربة الصلاحيات:</p>
+                            <h3 class="text-xs font-bold text-slate-900 uppercase tracking-wider">الدخول السريع للحسابات</h3>
+                            <p class="text-[11px] text-slate-500 mt-0.5">اختر حساباً للدخول الفوري:</p>
                         </div>
 
                         <div class="space-y-2">
@@ -336,7 +336,7 @@
                         </form>
 
                         <div class="mt-5 p-3 bg-slate-50 rounded-lg border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
-                            <span class="font-bold text-slate-800">ملاحظة (حالة UC-01):</span>
+                            <span class="font-bold text-slate-800">ملاحظة:</span>
                             عند تسجيل دخول الموظف، يطلب النظام إدخال عهدة الفكة بالدرج وتحديد نوع الوردية لاعتمادها كنقطة بداية لحسابات الإغلاق.
                         </div>
                     </div>
@@ -345,7 +345,7 @@
 
                 <div class="max-w-3xl mx-auto mt-3 text-center">
                     <button type="button" onclick="window.App.resetDemoData()" class="text-[11px] text-slate-400 hover:text-slate-600 underline underline-offset-2 transition">
-                        إعادة ضبط البيانات التجريبية
+                        إعادة ضبط بيانات النظام
                     </button>
                 </div>
             `;

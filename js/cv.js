@@ -507,7 +507,7 @@
                             <div class="flex items-center justify-between pb-3 mb-2 border-b border-slate-100">
                                 <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
                                     <i class="fa-solid fa-bolt text-slate-600"></i>
-                                    <span>شاشة التنفيذ السريع للـ CV (نسخ البيانات بضغطة واحدة - FR-3.3)</span>
+                                    <span>شاشة التنفيذ السريع للـ CV (نسخ البيانات بضغطة واحدة)</span>
                                 </h3>
                                 <button onclick="window.App.CV.closeExecutionModal()" class="text-slate-400 hover:text-slate-700 p-1">
                                     <i class="fa-solid fa-xmark text-sm"></i>
@@ -619,19 +619,6 @@
                                 </div>
                             </form>
                         </div>
-                    </div>
-
-                    <!-- صندوق ملاحظات حالات الاستخدام (UC-07) -->
-                    <div class="mt-8 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
-                        <div class="font-bold text-slate-900 mb-1 flex items-center gap-2">
-                            <i class="fa-solid fa-clipboard-check text-slate-600"></i>
-                            <span>مرجع اختبار حالة الاستخدام (UC-07: إدارة طلبات الـ CV والتنفيذ السريع):</span>
-                        </div>
-                        <ul class="list-disc list-inside space-y-1 text-slate-600 text-[11px] mr-2">
-                            <li><strong>بوابة تأكيد الدفع (FR-3.2):</strong> الطلبات الجديدة تنزل بحالة "قيد المراجعة" ويتحقق الموظف من سكرين شوت التحويل ثم يضغط "تأكيد التحويل" لتتحول لجاري التنفيذ.</li>
-                            <li><strong>شاشة التنفيذ السريع للموظف (FR-3.3):</strong> اضغط على "شاشة التنفيذ والنسخ"، ستجد كل حقل (المؤهل، الخبرات، المهارات) بجانبه زر نسخ مباشر، لتلصق البيانات على أداة التصميم المفضلة لديك بسرعة فائقة.</li>
-                            <li><strong>تنبيه وتحصيل المتبقي:</strong> عند تحويل الحالة إلى "جاهز للاستلام"، يظهر تنبيه واضح بالمبلغ المتبقي على العميل مع زر لتحصيله وقيده بنقدية الدرج وإغلاق الطلب نهائياً.</li>
-                        </ul>
                     </div>
 
                 </div>

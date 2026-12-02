@@ -490,7 +490,7 @@
                             <div>
                                 <h4 class="text-sm font-bold text-slate-900 flex items-center gap-2">
                                     <i class="fa-solid fa-vault text-slate-700"></i>
-                                    <span>تقفيل الوردية ومطابقة الجرد الفعلي (حالة الاستخدام UC-09)</span>
+                                    <span>تقفيل الوردية ومطابقة الجرد الفعلي</span>
                                 </h4>
                                 <span class="text-xs text-slate-500">عد النقدية الورقية الفعلية الموجودة بالدرج وأدخلها لمطابقتها مع الكاش المتوقع آلياً.</span>
                             </div>
@@ -548,19 +548,6 @@
                     <div class="bg-white border border-slate-200 rounded-xl p-5">
                         <h3 class="text-xs font-bold text-slate-900 mb-3">سجل تقفيل الورديات السابقة (${shifts.length})</h3>
                         ${this.renderShiftsHistoryTable(shifts)}
-                    </div>
-
-                    <!-- صندوق ملاحظات حالات الاستخدام (UC-05 & UC-09) -->
-                    <div class="mt-8 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
-                        <div class="font-bold text-slate-900 mb-1 flex items-center gap-2">
-                            <i class="fa-solid fa-clipboard-check text-slate-600"></i>
-                            <span>مرجع اختبار حالات الاستخدام للدرج والمصروفات وتقفيل الوردية:</span>
-                        </div>
-                        <ul class="list-disc list-inside space-y-1 text-slate-600 text-[11px] mr-2">
-                            <li><strong>تسجيل توريد فوري (UC-05 & FR-4.1):</strong> عند دفع رسوم حكومية لطلب معين، سجل الحركة هنا؛ ستلاحظ خصمها فوراً من رصيد الكاش بالدرج وفصلها عن صافي أرباح المكتبة.</li>
-                            <li><strong>المسحوبات والمصروفات (FR-4.2):</strong> سجل مسحوبات ورق التصوير أو الأحبار أو النثريات لتخصم فوراً من كاش الدرج.</li>
-                            <li><strong>تقفيل الوردية ومطابقة الجرد (UC-09 & FR-4.3):</strong> اكتب الجرد الفعلي للنقود بالدرج؛ سيحسب النظام فوراً المطابقة أو العجز أو الزيادة، وعند تأكيد الإغلاق تُقفل الوردية نهائياً وتُرحل للسجل.</li>
-                        </ul>
                     </div>
 
                 </div>

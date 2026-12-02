@@ -15,12 +15,18 @@
         searchQuery: '',
         activeAppModalId: null, // رقم الطلب المفتوح في النافذة المنبثقة الشاملة
         newAppStep: 1,
+        newAppCompetitionResults: [],
 
         init: function () {
             this.bindEvents();
         },
 
         bindEvents: function () {
+            document.addEventListener('click', event => {
+                const wrapper = document.getElementById('newAppCompetitionSearchWrapper');
+                const results = document.getElementById('newAppCompetitionResults');
+                if (wrapper && results && !wrapper.contains(event.target)) results.classList.add('hidden');
+            });
             window.App.Store.subscribe(() => {
                 if (window.App.router && window.App.router.currentView === 'applications') {
                     this.render();
@@ -145,6 +151,8 @@
             const compSelect = document.getElementById('newAppCompSelect');
             if (compSelect && comps.length > 0) {
                 compSelect.value = comps[0].id;
+                const compSearch = document.getElementById('newAppCompetitionSearch');
+                if (compSearch) compSearch.value = comps[0].title || '';
                 this.onCompSelectChange(comps[0].id);
             }
             ['newAppClientId', 'newAppClientSearch', 'newAppClientName', 'newAppPhone', 'newAppNationalId', 'newAppGovEmail', 'newAppGovPassword'].forEach(id => {
@@ -154,6 +162,53 @@
             document.getElementById('newAppClientResults')?.classList.add('hidden');
             const results = document.getElementById('newAppClientResults');
             if (results) results.innerHTML = '';
+        },
+
+        onNewAppCompetitionSearch: function (query) {
+            const results = document.getElementById('newAppCompetitionResults');
+            if (!results) return;
+            const competitions = window.App.Store.get('competitions') || [];
+            this.newAppCompetitionResults = window.App.Search.filterAndSort(competitions, query, competition => [
+                competition.title,
+                competition.category,
+                ...(competition.stages || []).map(stage => stage.name)
+            ]);
+            results.innerHTML = this.newAppCompetitionResults.length
+                ? this.newAppCompetitionResults.map((competition, index) => {
+                    const firstStage = competition.stages?.[0];
+                    return `
+                        <button type="button" onmousedown="event.preventDefault()" onclick="window.App.Applications.selectNewAppCompetition(${index})" class="w-full text-right p-2.5 border-b border-slate-100 last:border-b-0 hover:bg-blue-50 transition">
+                            <span class="block font-semibold text-slate-800">${esc(competition.title)}</span>
+                            <span class="block text-[10px] text-slate-500">${esc(competition.category || 'جهة حكومية')}${firstStage ? ` · المرحلة الأولى: ${esc(firstStage.price)} ج.م` : ''} · ${(competition.stages || []).length} مراحل</span>
+                        </button>
+                    `;
+                }).join('')
+                : '<div class="px-3 py-2 text-slate-400">لا توجد مسابقات مطابقة</div>';
+            results.classList.remove('hidden');
+        },
+
+        onNewAppCompetitionInput: function (query) {
+            const select = document.getElementById('newAppCompSelect');
+            const selected = (window.App.Store.get('competitions') || []).find(item => item.id === select?.value);
+            if (select && window.App.Search.normalize(query) !== window.App.Search.normalize(selected?.title || '')) select.value = '';
+            this.onNewAppCompetitionSearch(query);
+        },
+
+        onNewAppCompetitionKeyDown: function (event) {
+            if (event.key !== 'Enter' || !this.newAppCompetitionResults.length) return;
+            event.preventDefault();
+            this.selectNewAppCompetition(0);
+        },
+
+        selectNewAppCompetition: function (index) {
+            const competition = this.newAppCompetitionResults[Number(index)];
+            if (!competition) return;
+            const select = document.getElementById('newAppCompSelect');
+            const search = document.getElementById('newAppCompetitionSearch');
+            if (select) select.value = competition.id;
+            if (search) search.value = competition.title || '';
+            document.getElementById('newAppCompetitionResults')?.classList.add('hidden');
+            this.onCompSelectChange(competition.id);
         },
 
         onNewAppClientSearch: function (query) {
@@ -243,7 +298,10 @@
 
             const comps = window.App.Store.get('competitions') || [];
             const comp = comps.find(c => c.id === compId);
-            if (!comp) return;
+            if (!comp) {
+                window.App.showToast('اختر المسابقة من نتائج البحث قبل إنشاء الطلب', 'error');
+                return;
+            }
 
             const stage1 = comp.stages[0] || { id: 1, name: 'المرحلة الأولى', price: 100 };
 
@@ -602,7 +660,7 @@
                                         <i class="fa-solid fa-lock text-slate-500"></i>
                                         <span>حساب التقديم الحكومي:</span>
                                     </span>
-                                    <span class="text-[10px] text-emerald-800 font-medium">محفوظ محلياً (نسخة تجريبية)</span>
+                                    <span class="text-[10px] text-emerald-800 font-medium">محفوظ في ملف العميل</span>
                                 </div>
                                 <div>
                                     <span class="text-[10px] text-slate-500 block">اسم المستخدم / الإيميل:</span>
@@ -779,7 +837,7 @@
 
             try {
                 window.App.Store.updateClientGovAccount(clientId, email, pass);
-                window.App.showToast('تم حفظ بيانات الحساب الحكومي في النسخة التجريبية', 'success');
+                window.App.showToast('تم حفظ بيانات الحساب الحكومي بنجاح', 'success');
                 this.closeGovAccountModal();
                 if (this.activeAppModalId) this.renderAppDetailsModalContent(this.activeAppModalId);
             } catch (err) {
@@ -1159,7 +1217,7 @@
                                     <div class="w-7 h-7 rounded bg-slate-100 text-slate-800 flex items-center justify-center text-xs">
                                         <i class="fa-solid fa-file-circle-plus"></i>
                                     </div>
-                                    <h3 class="text-sm font-bold text-slate-900">إنشاء طلب تقديم جديد (حالة UC-03)</h3>
+                                    <h3 class="text-sm font-bold text-slate-900">إنشاء طلب تقديم جديد</h3>
                                 </div>
                                 <button onclick="window.App.Applications.closeNewAppModal()" class="text-slate-400 hover:text-slate-700 p-1">
                                     <i class="fa-solid fa-xmark text-sm"></i>
@@ -1168,9 +1226,11 @@
 
                             <form onsubmit="window.App.Applications.handleCreateApplication(event)" class="space-y-3.5 text-xs">
                                 <input type="hidden" id="newAppClientId">
-                                <div>
-                                    <label class="block font-semibold text-slate-700 mb-1">اختر المسابقة أو المعهد *</label>
-                                    <select id="newAppCompSelect" onchange="window.App.Applications.onCompSelectChange(this.value)" class="w-full p-2 bg-slate-50 border border-slate-200 rounded text-xs text-slate-900 focus:outline-none focus:border-slate-800 font-semibold">
+                                <div id="newAppCompetitionSearchWrapper" class="relative">
+                                    <label for="newAppCompetitionSearch" class="block font-semibold text-slate-700 mb-1">ابحث عن المسابقة أو الجهة *</label>
+                                    <input type="search" id="newAppCompetitionSearch" autocomplete="off" onfocus="this.select(); window.App.Applications.onNewAppCompetitionSearch('')" oninput="window.App.Applications.onNewAppCompetitionInput(this.value)" onkeydown="window.App.Applications.onNewAppCompetitionKeyDown(event)" placeholder="مثال: معاوني أمن، حربية، سفر..." class="w-full p-2 bg-slate-50 border border-slate-200 rounded text-xs text-slate-900 focus:outline-none focus:border-slate-800 font-semibold">
+                                    <div id="newAppCompetitionResults" class="hidden absolute inset-x-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg"></div>
+                                    <select id="newAppCompSelect" class="hidden" aria-hidden="true" tabindex="-1">
                                         ${comps.map(c => `<option value="${esc(safeId(c.id))}">${esc(c.title)}</option>`).join('')}
                                     </select>
                                 </div>
@@ -1379,20 +1439,6 @@
                                 </div>
                             </form>
                         </div>
-                    </div>
-
-                    <!-- صندوق ملاحظات حالات الاستخدام (UC-03, UC-04, UC-06) كمرجع للاختبار -->
-                    <div class="mt-8 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
-                        <div class="font-bold text-slate-900 mb-1 flex items-center gap-2">
-                            <i class="fa-solid fa-clipboard-check text-slate-600"></i>
-                            <span>مرجع اختبار حالات الاستخدام لموديول التقديمات (Mini-CRM):</span>
-                        </div>
-                        <ul class="list-disc list-inside space-y-1 text-slate-600 text-[11px] mr-2">
-                            <li><strong>إنشاء طلب داخل المكتبة (UC-03):</strong> اضغط على زر "إنشاء طلب تقديم جديد"، اختر المسابقة (معاوني أمن، حربية)، حدد المبلغ المدفوع ليتم قيد المتبقي كمديونية آجل، ويبدأ الطلب بحالة "جاري التنفيذ".</li>
-                            <li><strong>دورة العمل وترقية المراحل (UC-04 & FR-2.2):</strong> افتح أي طلب واضغط "ملف الطلب والعميل"، ستجد خط المراحل التفاعلي وزر "تفعيل المرحلة التالية" لحساب المرحلة الجديدة وفصل رسومها.</li>
-                            <li><strong>حفظ الحسابات الحكومية والبطاقة الأمانة (FR-2.4):</strong> يمكنك إدخال إيميل وباسورد موقع الوزارة مع إمكانية إظهارهم ونسخهم بضغطة واحدة، وتفعيل شيك بوكس "ترك بطاقة أمانة".</li>
-                            <li><strong>تحديث المواعيد ورسائل الواتساب السريعة (UC-06 & FR-2.6):</strong> اختر قالباً جاهزاً للميعاد واضغط "حفظ ونشر للبوابة" لتسمع فوراً في بوابة العميل، أو انقر "واتساب سريع" ليفتح wa.me برسالة جاهزة.</li>
-                        </ul>
                     </div>
 
                 </div>

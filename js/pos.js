@@ -20,6 +20,9 @@
         cashTendered: '',
         manualDiscount: 0,
         heldCarts: [],
+        quickExpenseCategories: ['ورق تصوير', 'حبر وصيانة', 'إنترنت وكهرباء', 'نثريات وضيافة', 'أخرى'],
+        quickExpenseCategoryResults: [],
+        quickFawryApplicationResults: [],
         keydownHandlerAttached: false,
 
         init: function () {
@@ -40,6 +43,12 @@
                 if (list && input && !list.contains(e.target) && e.target !== input) {
                     list.classList.add('hidden');
                 }
+                const expenseCategoryWrapper = document.getElementById('posQuickExpenseCategorySearchWrapper');
+                const expenseCategoryResults = document.getElementById('posQuickExpenseCategoryResults');
+                if (expenseCategoryWrapper && expenseCategoryResults && !expenseCategoryWrapper.contains(e.target)) expenseCategoryResults.classList.add('hidden');
+                const fawryApplicationWrapper = document.getElementById('posQuickFawryApplicationSearchWrapper');
+                const fawryApplicationResults = document.getElementById('posQuickFawryApplicationResults');
+                if (fawryApplicationWrapper && fawryApplicationResults && !fawryApplicationWrapper.contains(e.target)) fawryApplicationResults.classList.add('hidden');
             });
 
             if (!this.keydownHandlerAttached) {
@@ -503,7 +512,7 @@
             if (modal) {
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
-                document.getElementById('posQuickExpenseTitle')?.focus();
+                document.getElementById('posQuickExpenseCategorySearch')?.focus();
             }
         },
 
@@ -512,7 +521,7 @@
             if (modal) {
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
-                document.getElementById('posQuickFawryService')?.focus();
+                document.getElementById('posQuickFawryApplicationSearch')?.focus();
             }
         },
 
@@ -541,6 +550,96 @@
             if (serviceInput && !serviceInput.value.trim()) serviceInput.value = app.competitionTitle || '';
         },
 
+        onQuickExpenseCategorySearch: function (query) {
+            const results = document.getElementById('posQuickExpenseCategoryResults');
+            if (!results) return;
+            this.quickExpenseCategoryResults = window.App.Search.filterAndSort(
+                this.quickExpenseCategories,
+                query,
+                category => [category]
+            );
+            results.innerHTML = this.quickExpenseCategoryResults.length
+                ? this.quickExpenseCategoryResults.map((category, index) => `
+                    <button type="button" onmousedown="event.preventDefault()" onclick="window.App.POS.selectQuickExpenseCategory(${index})" class="w-full text-right px-3 py-2 hover:bg-blue-50 border-b border-slate-100 last:border-b-0">${esc(category)}</button>
+                `).join('')
+                : '<div class="px-3 py-2 text-slate-400">لا توجد بنود مطابقة</div>';
+            results.classList.remove('hidden');
+        },
+
+        onQuickExpenseCategoryInput: function (query) {
+            const select = document.getElementById('posQuickExpenseCategory');
+            if (select && query !== select.value) select.value = '';
+            this.onQuickExpenseCategorySearch(query);
+        },
+
+        onQuickExpenseCategoryKeyDown: function (event) {
+            if (event.key !== 'Enter' || !this.quickExpenseCategoryResults.length) return;
+            event.preventDefault();
+            this.selectQuickExpenseCategory(0);
+        },
+
+        selectQuickExpenseCategory: function (index) {
+            const category = this.quickExpenseCategoryResults[Number(index)];
+            if (!category) return;
+            const select = document.getElementById('posQuickExpenseCategory');
+            const search = document.getElementById('posQuickExpenseCategorySearch');
+            if (select) select.value = category;
+            if (search) search.value = category;
+            document.getElementById('posQuickExpenseCategoryResults')?.classList.add('hidden');
+        },
+
+        onQuickFawryApplicationSearch: function (query) {
+            const results = document.getElementById('posQuickFawryApplicationResults');
+            if (!results) return;
+            const applications = window.App.Store.get('applications') || [];
+            this.quickFawryApplicationResults = window.App.Search.filterAndSort(applications, query, app => [
+                app.id, app.clientName, app.phone, app.email, app.competitionTitle, app.currentStageName, app.status
+            ]);
+            const normalizedQuery = window.App.Search.normalize(query);
+            const showUnlinked = !normalizedQuery || window.App.Search.scoreMatch(normalizedQuery, ['بدون ربط بطلب']) > 0;
+            results.innerHTML = `${showUnlinked ? '<button type="button" onmousedown="event.preventDefault()" onclick="window.App.POS.selectQuickFawryApplication(-1)" class="w-full text-right px-3 py-2 hover:bg-blue-50 border-b border-slate-100 font-medium">بدون ربط بطلب</button>' : ''}${this.quickFawryApplicationResults.length
+                ? this.quickFawryApplicationResults.map((app, index) => `
+                    <button type="button" onmousedown="event.preventDefault()" onclick="window.App.POS.selectQuickFawryApplication(${index})" class="w-full text-right px-3 py-2 hover:bg-blue-50 border-b border-slate-100 last:border-b-0">
+                        <span class="block font-semibold text-slate-800">#${esc(app.id)} — ${esc(app.clientName || 'بدون اسم')}</span>
+                        <span class="block text-[10px] text-slate-500">${esc(app.competitionTitle || 'طلب تقديم')}${app.phone ? ` · ${esc(app.phone)}` : ''}</span>
+                    </button>
+                `).join('')
+                : (!showUnlinked ? '<div class="px-3 py-2 text-slate-400">لا توجد طلبات مطابقة</div>' : '')}`;
+            results.classList.remove('hidden');
+        },
+
+        onQuickFawryApplicationInput: function (query) {
+            const select = document.getElementById('posQuickFawryApplication');
+            const selectedApp = (window.App.Store.get('applications') || []).find(app => app.id === select?.value);
+            const expectedText = selectedApp ? `#${selectedApp.id} — ${selectedApp.clientName || ''}` : (select?.value ? 'بدون ربط بطلب' : '');
+            if (select && query !== expectedText) select.value = '';
+            this.onQuickFawryApplicationSearch(query);
+        },
+
+        onQuickFawryApplicationKeyDown: function (event) {
+            if (event.key !== 'Enter') return;
+            const query = window.App.Search.normalize(document.getElementById('posQuickFawryApplicationSearch')?.value || '');
+            if (query.startsWith(window.App.Search.normalize('بدون ربط'))) {
+                event.preventDefault();
+                this.selectQuickFawryApplication(-1);
+                return;
+            }
+            if (!this.quickFawryApplicationResults.length) return;
+            event.preventDefault();
+            this.selectQuickFawryApplication(0);
+        },
+
+        selectQuickFawryApplication: function (index) {
+            const app = Number(index) < 0 ? null : this.quickFawryApplicationResults[Number(index)];
+            if (Number(index) >= 0 && !app) return;
+            const select = document.getElementById('posQuickFawryApplication');
+            const search = document.getElementById('posQuickFawryApplicationSearch');
+            if (select) select.value = app ? app.id : '';
+            if (search) search.value = app ? `#${app.id} — ${app.clientName || ''}` : 'بدون ربط بطلب';
+            document.getElementById('posQuickFawryApplicationResults')?.classList.add('hidden');
+            this.onQuickFawryAppChange(app ? app.id : '');
+        },
+
         handleQuickExpense: function (e) {
             e.preventDefault();
             const form = e.currentTarget;
@@ -548,8 +647,10 @@
             if (submitButton?.disabled) return;
             if (submitButton) submitButton.disabled = true;
             try {
+                const category = document.getElementById('posQuickExpenseCategory').value;
+                if (!category) throw new Error('اختر بند المصروف من نتائج البحث');
                 window.App.Store.addExpense({
-                    category: document.getElementById('posQuickExpenseCategory').value,
+                    category,
                     title: document.getElementById('posQuickExpenseTitle').value.trim(),
                     amount: document.getElementById('posQuickExpenseAmount').value
                 });
@@ -598,12 +699,11 @@
                             <button type="button" onclick="window.App.POS.closeQuickExpenseModal()" class="text-slate-400 hover:text-slate-600" aria-label="إغلاق"><i class="fa-solid fa-xmark"></i></button>
                         </div>
                         <form onsubmit="window.App.POS.handleQuickExpense(event)" class="space-y-3 text-xs">
-                            <div>
-                                <label for="posQuickExpenseCategory" class="block font-semibold text-slate-700 mb-1">البند</label>
-                                <select id="posQuickExpenseCategory" class="w-full p-2 bg-slate-50 border border-slate-300 rounded">
-                                    <option value="ورق تصوير">ورق تصوير</option><option value="حبر وصيانة">حبر وصيانة</option>
-                                    <option value="إنترنت وكهرباء">إنترنت وكهرباء</option><option value="نثريات وضيافة">نثريات وضيافة</option><option value="أخرى">أخرى</option>
-                                </select>
+                            <div id="posQuickExpenseCategorySearchWrapper" class="relative">
+                <label for="posQuickExpenseCategorySearch" class="block font-semibold text-slate-700 mb-1">البند</label>
+                                <input id="posQuickExpenseCategorySearch" type="search" autocomplete="off" value="${esc(this.quickExpenseCategories[0])}" onfocus="this.select(); window.App.POS.onQuickExpenseCategorySearch('')" oninput="window.App.POS.onQuickExpenseCategoryInput(this.value)" onkeydown="window.App.POS.onQuickExpenseCategoryKeyDown(event)" placeholder="ابحث عن بند المصروف..." class="w-full p-2 bg-slate-50 border border-slate-300 rounded">
+                                <div id="posQuickExpenseCategoryResults" class="hidden absolute inset-x-0 top-full z-20 mt-1 max-h-40 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg"></div>
+                                <select id="posQuickExpenseCategory" class="hidden" aria-hidden="true" tabindex="-1">${this.quickExpenseCategories.map(category => `<option value="${esc(category)}">${esc(category)}</option>`).join('')}</select>
                             </div>
                             <div>
                                 <label for="posQuickExpenseTitle" class="block font-semibold text-slate-700 mb-1">البيان</label>
@@ -628,12 +728,11 @@
                             <button type="button" onclick="window.App.POS.closeQuickFawryModal()" class="text-slate-400 hover:text-slate-600" aria-label="إغلاق"><i class="fa-solid fa-xmark"></i></button>
                         </div>
                         <form onsubmit="window.App.POS.handleQuickFawry(event)" class="space-y-3 text-xs">
-                            <div>
-                                <label for="posQuickFawryApplication" class="block font-semibold text-slate-700 mb-1">ربط بطلب تقديم (اختياري)</label>
-                                <select id="posQuickFawryApplication" onchange="window.App.POS.onQuickFawryAppChange(this.value)" class="w-full p-2 bg-slate-50 border border-slate-300 rounded">
-                                    <option value="">بدون ربط بطلب</option>
-                                    ${applications.map(app => `<option value="${esc(safeId(app.id))}">#${esc(app.id)} — ${esc(app.clientName)} (${esc(app.competitionTitle)})</option>`).join('')}
-                                </select>
+                            <div id="posQuickFawryApplicationSearchWrapper" class="relative">
+                                <label for="posQuickFawryApplicationSearch" class="block font-semibold text-slate-700 mb-1">ربط بطلب تقديم (اختياري)</label>
+                                <input id="posQuickFawryApplicationSearch" type="search" autocomplete="off" onfocus="window.App.POS.onQuickFawryApplicationSearch(this.value)" oninput="window.App.POS.onQuickFawryApplicationInput(this.value)" onkeydown="window.App.POS.onQuickFawryApplicationKeyDown(event)" placeholder="ابحث بكود الطلب أو اسم العميل أو المسابقة..." class="w-full p-2 bg-slate-50 border border-slate-300 rounded">
+                                <div id="posQuickFawryApplicationResults" class="hidden absolute inset-x-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg"></div>
+                                <select id="posQuickFawryApplication" class="hidden" aria-hidden="true" tabindex="-1"><option value="">بدون ربط بطلب</option>${applications.map(app => `<option value="${esc(safeId(app.id))}">#${esc(app.id)} — ${esc(app.clientName)} (${esc(app.competitionTitle)})</option>`).join('')}</select>
                             </div>
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <div><label for="posQuickFawryClient" class="block font-semibold text-slate-700 mb-1">اسم العميل</label><input id="posQuickFawryClient" type="text" maxlength="120" class="w-full p-2 bg-slate-50 border border-slate-300 rounded"></div>
@@ -790,7 +889,7 @@
                         </div>
                         <h3 class="text-base font-bold text-slate-900 mb-1">الوردية مغلقة حالياً</h3>
                         <p class="text-xs text-slate-500 max-w-sm mx-auto mb-5">
-                            لا يمكن استخدام شاشة الكاشير والبيع السريع إلا بعد فتح وردية وتحديد عهدة الفكة بالدرج لضبط الحسابات (حالة الاستخدام UC-01).
+                            لا يمكن استخدام شاشة الكاشير والبيع السريع إلا بعد فتح وردية وتحديد عهدة الفكة بالدرج لضبط الحسابات.
                         </p>
                         ${currentUser ? `
                             <button onclick="window.App.Auth.showOpenShiftModal()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 px-5 rounded-lg text-xs transition inline-flex items-center gap-2">
@@ -1247,19 +1346,6 @@
 
                 ${this.renderQuickFinanceModals()}
 
-                <!-- صندوق ملاحظات حالات الاستخدام (UC-02) كمرجع للاختبار بناءً على طلب المستخدم -->
-                <div class="mt-8 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
-                    <div class="font-bold text-slate-900 mb-1 flex items-center gap-2">
-                        <i class="fa-solid fa-clipboard-check text-slate-600"></i>
-                        <span>مرجع اختبار حالة الاستخدام (UC-02: البيع السريع والتصوير عبر POS):</span>
-                    </div>
-                    <ul class="list-disc list-inside space-y-1 text-slate-600 text-[11px] mr-2">
-                        <li><strong>البحث الذكي (FR-1.1):</strong> يمكنك تجربة البحث بالباركود المباشر (مثل <code class="font-mono bg-white px-1 border rounded">6221001</code> لقلم بريما)، أو الكود المختصر (<code class="font-mono bg-white px-1 border rounded">101</code> أو <code class="font-mono bg-white px-1 border rounded">201</code>)، أو الاسم العربي، مع دعم الإضافة المباشرة بضغط Enter.</li>
-                        <li><strong>مرونة تسعير التصوير (FR-1.2):</strong> عند إضافة تصوير أو طباعة، جرب تعديل خانة "الإجمالي" مباشرة داخل السلة، أو اكتب خصماً فورياً؛ النظام يسمح بمرونة كاملة للموظف.</li>
-                        <li><strong>خصم المخزون التلقائي (FR-1.3):</strong> عند بيع الأدوات المكتبية (مثل الأقلام وحافظات الملفات) يتم خصم الرصيد فورياً من المخزن، بينما خدمات التصوير والطباعة الورقية تسجل كمبيعات دون خصم مخزني وتظهر كمصروفات في الوردية.</li>
-                        <li><strong>البيع الآجل والمديونيات (FR-1.4):</strong> اختر طريقة الدفع "آجل / جزئي"، ثم اختر عميلاً (أو أضف عميلاً سريعاً) وحدد المدفوع نقداً ليتم قيد المتبقي تلقائياً كمديونية على ملف العميل.</li>
-                    </ul>
-                </div>
             `;
 
             this.renderProductsList();

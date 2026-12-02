@@ -175,7 +175,7 @@
             { id: 'faw_1', shiftId: 'SH-1001', applicationId: 'APP-2026-01', clientName: 'محمود عبد الرازق حسن', amount: 65, serviceName: 'رسوم سحب ملف معهد معاوني الأمن', timestamp: '2026-11-29 12:30:00' }
         ],
         auditLogs: [
-            { id: 'log_1', action: 'تهيئة النظام', details: 'تم تشغيل النظام بالبيانات التجريبية لأول مرة', user: 'النظام', timestamp: '2026-11-30 08:00:00' }
+            { id: 'log_1', action: 'تهيئة النظام', details: 'تم تشغيل النظام لأول مرة', user: 'النظام', timestamp: '2026-11-30 08:00:00' }
         ],
         settings: {
             libraryName: 'مكتبة المتفوقين للخدمات الطلابية والتقديمات',
@@ -553,7 +553,7 @@
             this.data = JSON.parse(JSON.stringify(initialData));
             localStorage.removeItem(BACKUP_STORAGE_KEY);
             this.save();
-            this.logAudit('إعادة ضبط البيانات', 'تمت استعادة كافة البيانات التجريبية الافتراضية');
+            this.logAudit('إعادة ضبط البيانات', 'تمت استعادة البيانات الافتراضية للنظام');
             return true;
         },
 

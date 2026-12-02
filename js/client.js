@@ -122,7 +122,7 @@
 
             this.pendingOtpCode = result.code;
             this.render();
-            window.App.showToast('تم إنشاء كود تجريبي لبريد محمود', 'success');
+            window.App.showToast('تم إنشاء كود التحقق لبريد محمود', 'success');
         },
 
         copyOtpAndFill: function () {
@@ -993,13 +993,13 @@
                             إرسال كود التحقق (OTP)
                         </button>
                         <button type="button" onclick="window.App.Client.quickDemoOtp()" class="w-full text-slate-600 hover:text-[#1E40AF] py-2 text-xs font-semibold transition">
-                            تجربة سريعة: mahmoud@example.com
+                            دخول سريع: mahmoud@example.com
                         </button>
                     </form>
 
                     ${this.pendingOtpCode ? `
                         <div class="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-xl text-sm text-blue-950">
-                            <p class="font-semibold">محاكاة رسالة البريد الإلكتروني</p>
+                            <p class="font-semibold">رسالة التحقق عبر البريد الإلكتروني</p>
                             <p class="mt-1">كود التحقق الخاص بك هو <strong class="font-mono text-lg tracking-widest">${esc(this.pendingOtpCode)}</strong></p>
                             <button type="button" onclick="window.App.Client.copyOtpAndFill()" class="mt-3 rounded-lg bg-white border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-100 transition">
                                 نسخ وتعبئة الكود تلقائياً

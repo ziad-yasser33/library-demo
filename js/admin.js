@@ -428,7 +428,7 @@
                         <div>
                             <div class="flex items-center gap-2">
                                 <span class="w-2.5 h-2.5 rounded-full bg-purple-600"></span>
-                                <h3 class="font-bold text-slate-900 text-sm">لوحة تحكم صاحب المكتبة (Admin Dashboard)</h3>
+                                <h3 class="font-bold text-slate-900 text-sm">لوحة تحكم صاحب المكتبة</h3>
                             </div>
                             <span class="text-xs text-slate-500">إدارة الأرباح الصافية، المخزن بأسعار الشراء، منشئ المسابقات، وسجل الرقابة.</span>
                         </div>
@@ -487,7 +487,7 @@
 
                                 <div>
                                     <div class="flex items-center justify-between mb-2">
-                                        <label class="font-bold text-slate-900">قائمة المراحل بالترتيب (FR-2.1):</label>
+                                        <label class="font-bold text-slate-900">قائمة المراحل بالترتيب:</label>
                                         <button type="button" onclick="window.App.Admin.addStageRow()" class="text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded text-[11px] font-semibold border border-slate-200 transition">
                                             <i class="fa-solid fa-plus text-[10px] ml-1"></i> إضافة مرحلة تالية
                                         </button>
@@ -592,20 +592,6 @@
                     </div>
                     <div id="staffUserModal" class="fixed inset-0 bg-slate-900/50 hidden items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
                         <div id="staffUserModalContent" class="bg-white rounded-xl max-w-lg w-full p-4 sm:p-5 border border-slate-200 shadow-xl my-4 max-h-[90vh] overflow-y-auto"></div>
-                    </div>
-
-                    <!-- صندوق ملاحظات حالات الاستخدام (UC-10) كمرجع للاختبار -->
-                    <div class="mt-8 p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
-                        <div class="font-bold text-slate-900 mb-1 flex items-center gap-2">
-                            <i class="fa-solid fa-clipboard-check text-slate-600"></i>
-                            <span>مرجع اختبار حالة الاستخدام (UC-10: منشئ المسابقات وإدارة المخزن وصافي الأرباح):</span>
-                        </div>
-                        <ul class="list-disc list-inside space-y-1 text-slate-600 text-[11px] mr-2">
-                            <li><strong>منشئ المسابقات الديناميكي:</strong> اضغط على "إضافة مسابقة جديدة"، أضف مراحلها وأسعارها واحفظ؛ ستصبح المسابقة فورياً متاحة في شاشة الموظفين (التقديمات) وفي بوابة العميل بدون أي كود برمجي.</li>
-                            <li><strong>المخزن بأسعار الشراء والبيع (FR-6.1):</strong> راجع قائمة الأصناف؛ تظهر لك أسعار التكلفة وهامش الربح المحسوب لكل صنف، وحدود التنبيه عند وصول المخزون لمستوى منخفض.</li>
-                            <li><strong>تقرير صافي الأرباح الدقيق (FR-6.3):</strong> يحسب النظام صافي أرباح المكتبة بعد خصم أسعار الشراء للأدوات، وخصم توريدات فوري الحكومية، وخصم المصروفات اليومية.</li>
-                            <li><strong>سجل الرقابة (Audit Trail):</strong> يسجل كل العمليات الحساسة (أسعار، مبيعات، حذف، وتعديل) باسم الموظف والوقت.</li>
-                        </ul>
                     </div>
 
                 </div>
@@ -1118,7 +1104,7 @@
                 <div class="space-y-4 animate-fade-in">
                     <div class="flex items-center justify-between">
                         <div>
-                            <h4 class="text-xs font-bold text-slate-900">سجل الرقابة وتتبع الحركات (Audit Trail)</h4>
+                            <h4 class="text-xs font-bold text-slate-900">سجل الرقابة وتتبع الحركات</h4>
                             <span class="text-[11px] text-slate-500">تسجيل وتوثيق كافة العمليات الحساسة مع اسم المستخدم والوقت.</span>
                         </div>
                     </div>
@@ -1227,7 +1213,7 @@
                 <div class="max-w-5xl space-y-4 animate-fade-in">
                 <section class="max-w-2xl bg-white border border-slate-200 rounded-xl p-5 space-y-5">
                     <div>
-                        <h4 class="text-sm font-bold text-slate-900">إعدادات النظام والمكتبة العامة (FR-6.2)</h4>
+                        <h4 class="text-sm font-bold text-slate-900">إعدادات النظام والمكتبة العامة</h4>
                         <span class="text-xs text-slate-500">أسعار الـ CV، نسب العربون، حسابات التحويل، وسياسة تطهير المرفقات.</span>
                     </div>
 
@@ -1273,7 +1259,7 @@
 
                     <div class="pt-3 border-t border-slate-100">
                         <button type="button" onclick="window.App.resetDemoData()" class="text-[11px] text-slate-400 hover:text-slate-600 underline underline-offset-2 transition">
-                            إعادة ضبط البيانات التجريبية
+                            إعادة ضبط بيانات النظام
                         </button>
                     </div>
                 </section>
